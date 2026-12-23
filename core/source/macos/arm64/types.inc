@@ -65,3 +65,56 @@ struct Error
   preprocessed_length dq ?                            ; preprocessed length
   next dq ?                                           ; next error
 ends
+
+; @brief Symbol tree namespace root.
+struct SymbolTree_Root
+  attributes db ?                                     ; SYMTREE_#
+  flags db ?                                          ; NAMESPACE_#
+  parameters db ?                                     ; SPECPARM_#
+  reserved db ?                                       ; reserved
+  parent_branch dq ?                                  ; parent namespace foliage
+  current_label dq ?                                  ; selected foliage
+  chain dq ?                                          ; next symbol tree root
+ends
+
+; @brief Symbol tree foliage record.
+struct SymbolTree_Foliage
+  name_kind db ?                                      ; NAME_#
+  flags db ?                                          ; FOLIAGE_#
+  reserved dw ?                                       ; reserved
+  name_length dq ?                                    ; name length
+  name_data dq ?                                      ; name data
+  root dq ?                                           ; owning symbol tree root
+  next dq ?                                           ; next foliage
+  child_namespace dq ?                                ; descendant namespace
+ends
+
+; @brief Symbol tree leaf record.
+struct SymbolTree_Leaf
+  class db ?                                          ; SYMCLASS_#
+  flags db ?                                          ; SYM_#
+  extra_flags db ?                                    ; SYMX_#
+  reserved db ?                                       ; reserved
+  definition dq ?                                     ; value definition
+  retired_definition dq ?                             ; retired definition
+  last_use_pass dq ?                                  ; last use pass
+  next dq ?                                           ; next leaf
+  branch dq ?                                         ; owning foliage
+  fallback_neighbour dq ?                             ; fallback neighbour
+  fallback_parent dq ?                                ; fallback parent
+ends
+
+; @brief Symbol value definition.
+struct ValueDefinition
+  type db ?                                           ; VALTYPE_#
+  flags db ?                                          ; VAL_#
+  attribute db ?                                      ; value attribute
+  reserved db ?                                       ; reserved
+  pass dq ?                                           ; defining pass
+  value dq ?                                          ; value or pointer
+  value_length dq ?                                   ; value length
+  block_length dq ?                                   ; block length
+  reference_count dq ?                                ; reference count
+  previous dq ?                                       ; previous definition
+  interlink dq ?                                      ; interlinked definition
+ends
