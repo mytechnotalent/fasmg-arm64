@@ -24,6 +24,7 @@ to 64-bit AArch64 and tested; the assembler engine itself is next.
 | Source reader (`core/source/macos/arm64/reader.inc`) | ported, tested |
 | Error handling (`core/source/macos/arm64/errors.inc`) | ported, tested |
 | Messages (`core/source/macos/arm64/messages.inc`) | ported |
+| Display buffer (`core/source/macos/arm64/display.inc`) | ported, tested |
 | fasmg engine core (`core/source/*.inc`) | not yet ported |
 | `fasmg.asm` entry point | not yet ported |
 
@@ -70,6 +71,7 @@ core/source/macos/arm64/   ARM64 host port
   reader.inc              source reader and tokenizer
   errors.inc              error registration and chaining
   messages.inc            assembler messages
+  display.inc             display buffer and decimal conversion
   PORTING.md              decisions and findings
 core/tests/arm64/         ARM64 regression tests
 core/examples/arm64/      ARM64 examples

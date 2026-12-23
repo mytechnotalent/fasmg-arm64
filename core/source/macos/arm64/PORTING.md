@@ -67,6 +67,7 @@ stay in `w` registers.
 - `reader.inc` - source/file caches and tokenizer (64-bit).
 - `errors.inc` - error registration, formatting, and chaining (64-bit).
 - `messages.inc` - assembler message strings.
+- `display.inc` - display buffer, decimal conversion (64-bit).
 - `core/tests/arm64/system_test.asm` - platform and allocator regression test.
 - `core/tests/arm64/map_test.asm` - string map regression test.
 - Still to port: the engine (`core/source/*.inc`) and the `fasmg.asm` entry.
