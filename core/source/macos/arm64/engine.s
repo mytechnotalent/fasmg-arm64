@@ -138,7 +138,7 @@ _Engine_Assemble_Line:
   bl    engine_condition_line                         // handle conditional directives
   cbnz  x0, .Engine_Assemble_Line_Success             // branch if handled
   cmp   x19, x20                                      // check for the end
-  bhs   .Engine_Assemble_Line_Error                   // branch if the line is incomplete
+  bhs   .Engine_Assemble_Line_Instruction             // branch if the line is incomplete
   ldrb  w9, [x19]                                     // load the character
   cmp   w9, #'='                                      // assignment?
   beq   .Engine_Assemble_Line_Equ                     // branch if it is
@@ -218,7 +218,7 @@ _Engine_Assemble_Line:
   mov   x2, #2                                        // name length
   bl    _Memory_Compare                               // compare the names
   cbz   x0, .Engine_Assemble_Line_Reserve_Qword       // branch if it matches
-  b     .Engine_Assemble_Line_Error                   // unknown directive
+  b     .Engine_Assemble_Line_Instruction             // unknown directive
 .Engine_Assemble_Line_Check_Org:
   cmp   x22, #3                                       // three-character directive?
   b.ne  .Engine_Assemble_Line_Check_Align             // branch if not
@@ -227,7 +227,7 @@ _Engine_Assemble_Line:
   add   x1, x1, dir_org@PAGEOFF                       // directive address
   mov   x2, #3                                        // name length
   bl    _Memory_Compare                               // compare the names
-  cbnz  x0, .Engine_Assemble_Line_Error               // branch if it does not match
+  cbnz  x0, .Engine_Assemble_Line_Instruction         // branch if it does not match
   mov   x0, x19                                       // expression text
   sub   x1, x20, x19                                  // expression length
   bl    _Expression_Evaluate                          // evaluate the address
@@ -238,13 +238,13 @@ _Engine_Assemble_Line:
   b     .Engine_Assemble_Line_Success                 // done
 .Engine_Assemble_Line_Check_Align:
   cmp   x22, #5                                       // five-character directive?
-  b.ne  .Engine_Assemble_Line_Error                   // branch if not
+  b.ne  .Engine_Assemble_Line_Instruction             // branch if not
   mov   x0, x21                                       // name address
   adrp  x1, dir_align@PAGE                            // directive page
   add   x1, x1, dir_align@PAGEOFF                     // directive address
   mov   x2, #5                                        // name length
   bl    _Memory_Compare                               // compare the names
-  cbnz  x0, .Engine_Assemble_Line_Error               // branch if it does not match
+  cbnz  x0, .Engine_Assemble_Line_Instruction         // branch if it does not match
   mov   x0, x19                                       // expression text
   sub   x1, x20, x19                                  // expression length
   bl    _Expression_Evaluate                          // evaluate the boundary
@@ -361,6 +361,21 @@ _Engine_Assemble_Line:
 .Engine_Assemble_Line_Success:
   mov   x0, #0                                        // report success
   b     .Engine_Assemble_Line_Epilogue
+.Engine_Assemble_Line_Instruction:
+  mov   x0, x21                                       // mnemonic address
+  mov   x1, x22                                       // mnemonic length
+  mov   x2, x19                                       // operands start
+  mov   x3, x20                                       // operands end
+  adrp  x9, engine_address@PAGE                       // address page
+  add   x9, x9, engine_address@PAGEOFF                // address variable
+  ldr   x4, [x9]                                      // current address
+  bl    _Instruction_Assemble                         // encode the instruction
+  cbnz  x1, .Engine_Assemble_Line_Error               // branch on error
+  mov   x23, x2                                       // instruction size
+  bl    engine_emit                                   // emit the encoding
+  cbnz  x0, .Engine_Assemble_Line_Error               // branch on error
+  b     .Engine_Assemble_Line_Success                 // done
+
 .Engine_Assemble_Line_Error:
   mov   x0, #1                                        // report an error
 .Engine_Assemble_Line_Epilogue:
