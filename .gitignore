@@ -8,3 +8,4 @@ core/tests/arm64/reader_test
 core/tests/arm64/errors_test
 core/tests/arm64/display_test
 core/tests/arm64/console_test
+core/tests/arm64/float_core_test

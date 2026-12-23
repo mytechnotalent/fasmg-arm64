@@ -26,6 +26,7 @@ to 64-bit AArch64 and tested; the assembler engine itself is next.
 | Messages (`core/source/macos/arm64/messages.inc`) | ported |
 | Display buffer (`core/source/macos/arm64/display.inc`) | ported, tested |
 | Error and symbol display (`core/source/macos/arm64/console.inc`) | ported, tested |
+| Floating-point core (`core/source/macos/arm64/float_core.inc`) | ported, tested |
 | fasmg engine core (`core/source/*.inc`) | not yet ported |
 | `fasmg.asm` entry point | not yet ported |
 
@@ -74,6 +75,7 @@ core/source/macos/arm64/   ARM64 host port
   messages.inc            assembler messages
   display.inc             display buffer and decimal conversion
   console.inc             error message and symbol name display
+  float_core.inc          float representation and normalization helpers
   PORTING.md              decisions and findings
 core/tests/arm64/         ARM64 regression tests
 core/examples/arm64/      ARM64 examples
