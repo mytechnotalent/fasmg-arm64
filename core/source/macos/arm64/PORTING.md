@@ -64,6 +64,7 @@ stay in `w` registers.
 - `tables.inc` - native symbol tables with 64-bit value fields.
 - `types.inc` - shared 64-bit engine structures.
 - `variables.inc` - engine state with 64-bit scalars and pointers.
+- `reader.inc` - source/file caches and tokenizer (64-bit).
 - `core/tests/arm64/system_test.asm` - platform and allocator regression test.
 - `core/tests/arm64/map_test.asm` - string map regression test.
 - Still to port: the engine (`core/source/*.inc`) and the `fasmg.asm` entry.
