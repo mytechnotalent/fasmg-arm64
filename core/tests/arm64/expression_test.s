@@ -12,7 +12,7 @@
 
 .arch armv8-a                                         // target ARMv8-A
 
-.equ TEST_CASE_COUNT, 9                               // number of test cases
+.equ TEST_CASE_COUNT, 12                              // number of test cases
 .equ TEST_CASE_SIZE, 32                               // test case entry size
 
 /**
@@ -30,6 +30,21 @@
  */
 .global _Expression_Test_Start                        // export the entry point
 _Expression_Test_Start:
+.Expression_Test_Start_Symbols:
+  mov   x0, #8                                        // hash bits
+  bl    _Symbol_Initialize                            // initialize the symbol table
+  adrp  x0, name_alpha@PAGE                           // name page
+  add   x0, x0, name_alpha@PAGEOFF                    // name address
+  mov   x1, #5                                        // name length
+  mov   x2, #0                                        // type
+  mov   x3, #5                                        // value
+  bl    _Symbol_Insert                                // insert alpha
+  adrp  x0, name_beta@PAGE                            // name page
+  add   x0, x0, name_beta@PAGEOFF                     // name address
+  mov   x1, #4                                        // name length
+  mov   x2, #0                                        // type
+  mov   x3, #10                                       // value
+  bl    _Symbol_Insert                                // insert beta
 .Expression_Test_Start_Table:
   adrp  x19, test_cases@PAGE                          // table page
   add   x19, x19, test_cases@PAGEOFF                  // table address
@@ -83,6 +98,16 @@ expr_8:
   .ascii "1/0"                                        // division by zero
 expr_9:
   .ascii "1 2"                                        // trailing text
+expr_10:
+  .ascii "alpha+beta*2"                               // symbol arithmetic
+expr_11:
+  .ascii "alpha*beta"                                 // symbol multiplication
+expr_12:
+  .ascii "unknown"                                    // undefined symbol
+name_alpha:
+  .ascii "alpha"                                      // alpha name
+name_beta:
+  .ascii "beta"                                       // beta name
 
 .p2align 3                                            // align to 8-byte boundary
 
@@ -96,3 +121,6 @@ test_cases:
   .quad expr_7, 2, 0, 1                               // 1+
   .quad expr_8, 3, 0, 1                               // 1/0
   .quad expr_9, 3, 0, 1                               // 1 2
+  .quad expr_10, 12, 25, 0                            // alpha+beta*2
+  .quad expr_11, 10, 50, 0                            // alpha*beta
+  .quad expr_12, 7, 0, 1                              // unknown

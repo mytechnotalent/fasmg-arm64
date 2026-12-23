@@ -48,6 +48,35 @@ _Expression_Evaluate:
   ldp   x29, x30, [sp], #48                           // restore frame pointer and link register
   ret                                                 // return to caller
 
+/**
+ * @brief   Evaluates the longest prefix of an integer expression.
+ *
+ * @param   x0  expression text
+ * @param   x1  text length
+ * @retval  x0  result
+ * @retval  x1  zero on success, one on error
+ * @retval  x2  pointer past the parsed expression
+ */
+.global _Expression_Evaluate_Prefix                   // export the routine
+_Expression_Evaluate_Prefix:
+.Expression_Evaluate_Prefix_Prologue:
+  stp   x29, x30, [sp, #-48]!                         // save frame pointer and link register
+  mov   x29, sp                                       // set frame pointer
+  stp   x19, x20, [sp, #16]                           // save callee-saved registers
+  stp   x21, x22, [sp, #32]                           // save callee-saved registers
+  mov   x19, x0                                       // cursor
+  add   x20, x0, x1                                   // end of the text
+  bl    expression_parse_add_sub                      // parse the expression
+  cbnz  x1, .Expression_Evaluate_Prefix_Epilogue      // branch on error
+  bl    expression_skip_spaces                        // skip trailing spaces
+  mov   x2, x19                                       // return the end cursor
+.Expression_Evaluate_Prefix_Epilogue:
+  ldp   x21, x22, [sp, #32]                           // restore callee-saved registers
+  ldp   x19, x20, [sp, #16]                           // restore callee-saved registers
+  ldp   x29, x30, [sp], #48                           // restore frame pointer and link register
+  ret                                                 // return to caller
+
+
 expression_skip_spaces:
 .expression_skip_spaces_Loop:
   cmp   x19, x20                                      // check for the end
@@ -159,7 +188,15 @@ expression_parse_unary:
   b.eq  .expression_parse_unary_Plus                  // branch if it is
   cmp   w9, #'('                                      // subexpression?
   b.eq  .expression_parse_unary_Subexpression         // branch if it is
-  b     .expression_parse_unary_Number                // parse a number
+  cmp   w9, #'0'                                      // possible digit?
+  b.lo  .expression_parse_unary_Symbol                // branch if not a digit
+  cmp   w9, #'9'                                      // possible digit?
+  b.hi  .expression_parse_unary_Symbol                // branch if not a digit
+  bl    expression_parse_number                       // parse the number
+  b     .expression_parse_unary_Epilogue
+.expression_parse_unary_Symbol:
+  bl    expression_parse_symbol                       // parse the symbol
+  b     .expression_parse_unary_Epilogue
 .expression_parse_unary_Negate:
   add   x19, x19, #1                                  // skip the sign
   bl    expression_parse_unary                        // parse the operand
@@ -181,9 +218,6 @@ expression_parse_unary:
   cmp   w9, #')'                                      // closing parenthesis?
   b.ne  .expression_parse_unary_Missing               // branch if not
   add   x19, x19, #1                                  // skip the parenthesis
-  b     .expression_parse_unary_Epilogue
-.expression_parse_unary_Number:
-  bl    expression_parse_number                       // parse the number
   b     .expression_parse_unary_Epilogue
 .expression_parse_unary_Missing:
   mov   x1, #1                                        // report an error
@@ -262,4 +296,52 @@ expression_parse_number:
 .expression_parse_number_Epilogue:
   ldp   x19, x20, [sp, #16]                           // restore callee-saved registers
   ldp   x29, x30, [sp], #32                           // restore frame pointer and link register
+  ret                                                 // return to caller
+
+expression_parse_symbol:
+.expression_parse_symbol_Prologue:
+  stp   x29, x30, [sp, #-48]!                         // save frame pointer and link register
+  mov   x29, sp                                       // set frame pointer
+  stp   x19, x20, [sp, #16]                           // save callee-saved registers
+  stp   x21, x22, [sp, #32]                           // save callee-saved registers
+  mov   x9, x19                                       // identifier start
+.expression_parse_symbol_Loop:
+  cmp   x19, x20                                      // check for the end
+  b.hs  .expression_parse_symbol_End                  // branch at the end
+  ldrb  w10, [x19]                                    // load the character
+  cmp   w10, #'0'                                     // digit range?
+  b.lo  .expression_parse_symbol_Alpha                // branch if below
+  cmp   w10, #'9'                                     // digit range?
+  b.hi  .expression_parse_symbol_Alpha                // branch if above
+  b     .expression_parse_symbol_Accept               // accept the digit
+.expression_parse_symbol_Alpha:
+  orr   w11, w10, #0x20                               // fold to lowercase
+  cmp   w11, #'a'                                     // letter range?
+  b.lo  .expression_parse_symbol_Special              // branch if below
+  cmp   w11, #'z'                                     // letter range?
+  b.hi  .expression_parse_symbol_Special              // branch if above
+  b     .expression_parse_symbol_Accept               // accept the letter
+.expression_parse_symbol_Special:
+  cmp   w10, #'_'                                     // underscore?
+  b.eq  .expression_parse_symbol_Accept               // accept it
+  cmp   w10, #'.'                                     // dot?
+  b.ne  .expression_parse_symbol_End                  // stop if not
+.expression_parse_symbol_Accept:
+  add   x19, x19, #1                                  // advance the cursor
+  b     .expression_parse_symbol_Loop                 // scan the next character
+.expression_parse_symbol_End:
+  sub   x1, x19, x9                                   // identifier length
+  cbz   x1, .expression_parse_symbol_Missing          // branch if empty
+  mov   x0, x9                                        // identifier address
+  bl    _Symbol_Find                                  // look the symbol up
+  cbz   x0, .expression_parse_symbol_Missing          // branch if not found
+  ldr   x0, [x0, #8]                                  // load the symbol value
+  mov   x1, #0                                        // report success
+  b     .expression_parse_symbol_Epilogue
+.expression_parse_symbol_Missing:
+  mov   x1, #1                                        // report an error
+.expression_parse_symbol_Epilogue:
+  ldp   x21, x22, [sp, #32]                           // restore callee-saved registers
+  ldp   x19, x20, [sp, #16]                           // restore callee-saved registers
+  ldp   x29, x30, [sp], #48                           // restore frame pointer and link register
   ret                                                 // return to caller

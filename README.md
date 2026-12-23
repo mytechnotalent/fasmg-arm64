@@ -34,7 +34,7 @@ to 64-bit AArch64 and tested; the assembler engine itself is next.
 | Source tokenizer (`core/source/macos/arm64/reader.s`) | native, tested, no macros |
 | Source/file caches (`core/source/macos/arm64/reader.s`) | native, tested, no macros |
 | Symbol table (`core/source/macos/arm64/symbol.s`) | native, tested, no macros |
-| Expression evaluator (`core/source/macos/arm64/expression.s`) | native, tested, no macros |
+| Expression evaluator (`core/source/macos/arm64/expression.s`) | native, tested, resolves symbols |
 | fasmg engine core (`core/source/*.inc`) | not yet ported |
 | `fasmg.asm` entry point | not yet ported |
 
