@@ -17,6 +17,8 @@
 .equ SVC_WORD, 0xD4001001                             // expected svc word
 .equ SVC_OPERANDS_LENGTH, 5                           // "#0x80" length
 .equ ISB_WORD, 0xD5033FDF                             // expected isb word
+.equ MOV_WORD, 0xD2824680                             // expected mov word
+.equ MOV_OPERANDS_LENGTH, 11                          // "x0, #0x1234" length
 
 /**
  * Initialize the .text section.
@@ -92,6 +94,21 @@ _Instruction_Test_Start:
   movk  w9, #((ISB_WORD >> 16) & 0xFFFF), lsl 16      // expected high half
   cmp   w0, w9                                        // compare the encodings
   b.ne  .Instruction_Test_Start_Failed                // branch on mismatch
+.Instruction_Test_Start_Mov:
+  mov   x23, #6                                       // failure stage
+  adrp  x0, name_mov@PAGE                             // mnemonic page
+  add   x0, x0, name_mov@PAGEOFF                      // mnemonic address
+  mov   x1, #3                                        // mnemonic length
+  adrp  x2, mov_operands@PAGE                         // operands page
+  add   x2, x2, mov_operands@PAGEOFF                  // operands address
+  add   x3, x2, #MOV_OPERANDS_LENGTH                  // operands end
+  mov   x4, #0                                        // address
+  bl    _Instruction_Assemble                         // encode the instruction
+  cbnz  x1, .Instruction_Test_Start_Failed            // branch on error
+  movz  w9, #(MOV_WORD & 0xFFFF)                      // expected low half
+  movk  w9, #((MOV_WORD >> 16) & 0xFFFF), lsl 16      // expected high half
+  cmp   w0, w9                                        // compare the encodings
+  b.ne  .Instruction_Test_Start_Failed                // branch on mismatch
 .Instruction_Test_Start_Unknown:
   mov   x23, #4                                       // failure stage
   adrp  x0, name_bogus@PAGE                           // mnemonic page
@@ -124,6 +141,10 @@ name_svc:
   .ascii "svc"                                        // svc mnemonic
 name_isb:
   .ascii "isb"                                        // isb mnemonic
+name_mov:
+  .ascii "mov"                                        // mov mnemonic
+mov_operands:
+  .ascii "x0, #0x1234"                                // mov operands
 name_bogus:
   .ascii "bogus"                                      // unknown mnemonic
 svc_operands:
