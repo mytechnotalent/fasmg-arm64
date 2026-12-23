@@ -14,6 +14,7 @@
 
 .equ OUTPUT_SIZE, 0x1000                              // output buffer size
 .equ OUTPUT_LENGTH, 11                                // expected output length
+.equ PROGRAM_LENGTH, 38                               // multi-line program length
 .equ ORIGIN_ADDRESS, 0x100                            // expected origin
 .equ SYMBOL_TYPE, 0                                   // symbol type field
 .equ SYMBOL_VALUE, 8                                  // symbol value field
@@ -127,6 +128,48 @@ _Engine_Test_Start:
   ldr   x10, [x9]                                     // used length
   cmp   x10, #OUTPUT_LENGTH                           // check the length
   b.ne  .Engine_Test_Start_Failed                     // branch on mismatch
+.Engine_Test_Start_Text:
+  mov   x21, #14                                       ; failure stage
+  adrp  x0, line_program@PAGE                         // program page
+  add   x0, x0, line_program@PAGEOFF                  // program address
+  mov   x1, #PROGRAM_LENGTH                           // program length
+  bl    _Engine_Assemble_Text                         // assemble the program
+  cbnz  x0, .Engine_Test_Start_Failed                 // branch on error
+.Engine_Test_Start_Check_A:
+  adrp  x0, name_a@PAGE                               // symbol page
+  add   x0, x0, name_a@PAGEOFF                        // symbol address
+  mov   x1, #1                                        // name length
+  bl    _Symbol_Find                                  // look the symbol up
+  cbz   x0, .Engine_Test_Start_Failed                 // branch if missing
+  ldr   x10, [x0, #SYMBOL_VALUE]                      // symbol value
+  cmp   x10, #2                                       // check the value
+  b.ne  .Engine_Test_Start_Failed                     // branch on mismatch
+.Engine_Test_Start_Check_B:
+  adrp  x0, name_b@PAGE                               // symbol page
+  add   x0, x0, name_b@PAGEOFF                        // symbol address
+  mov   x1, #1                                        // name length
+  bl    _Symbol_Find                                  // look the symbol up
+  cbz   x0, .Engine_Test_Start_Failed                 // branch if missing
+  ldr   x10, [x0, #SYMBOL_VALUE]                      // symbol value
+  cmp   x10, #5                                       // check the value
+  b.ne  .Engine_Test_Start_Failed                     // branch on mismatch
+.Engine_Test_Start_Check_Label2:
+  adrp  x0, name_label2@PAGE                          // symbol page
+  add   x0, x0, name_label2@PAGEOFF                   // symbol address
+  mov   x1, #6                                        // name length
+  bl    _Symbol_Find                                  // look the symbol up
+  cbz   x0, .Engine_Test_Start_Failed                 // branch if missing
+  ldr   x10, [x0, #SYMBOL_VALUE]                      // symbol value
+  cmp   x10, #0x40                                    // check the value
+  b.ne  .Engine_Test_Start_Failed                     // branch on mismatch
+.Engine_Test_Start_Check_Text_Output:
+  adrp  x9, engine_output@PAGE                        // output page
+  add   x9, x9, engine_output@PAGEOFF                 // output address
+  ldr   x9, [x9]                                      // output buffer
+  ldrb  w10, [x9, #11]                                // appended byte
+  cmp   w10, #5                                       // check the value
+  b.ne  .Engine_Test_Start_Failed                     // branch on mismatch
+
 .Engine_Test_Start_Error:
   mov   x21, #13                                       ; failure stage
   adrp  x0, line_error@PAGE
@@ -148,6 +191,14 @@ _Engine_Test_Start:
  */
 .section __DATA,__data                                // data section
 
+line_program:
+  .ascii "a = 2\nb = a + 3\norg 0x40\nlabel2:\ndb b\n" // multi-line program
+name_a:
+  .ascii "a"                                          // a symbol name
+name_b:
+  .ascii "b"                                          // b symbol name
+name_label2:
+  .ascii "label2"                                     // label2 symbol name
 line_value:
   .asciz "value = 5"                                  // symbol assignment
 line_count:

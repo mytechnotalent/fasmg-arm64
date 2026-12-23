@@ -310,3 +310,68 @@ engine_used:
   .zero 8                                             // output length
 engine_address:
   .zero 8                                             // current address
+
+.section __TEXT,__text,regular,pure_instructions      // code section
+.p2align 2                                            // align to 4-byte boundary
+
+/**
+ * @brief   Assembles a block of source text.
+ *
+ * @details Splits the text into lines and assembles each one.
+ *
+ * @param   x0  source text
+ * @param   x1  text length
+ * @retval  x0  zero on success, one on error
+ */
+.global _Engine_Assemble_Text                         // export the routine
+_Engine_Assemble_Text:
+.Engine_Assemble_Text_Prologue:
+  stp   x29, x30, [sp, #-64]!                         // save frame pointer and link register
+  mov   x29, sp                                       // set frame pointer
+  stp   x19, x20, [sp, #16]                           // save callee-saved registers
+  stp   x21, x22, [sp, #32]                           // save callee-saved registers
+  stp   x23, x24, [sp, #48]                           // save callee-saved registers
+  mov   x19, x0                                       // text cursor
+  add   x20, x0, x1                                   // text end
+  mov   x21, x0                                       // line start
+.Engine_Assemble_Text_Loop:
+  cmp   x19, x20                                      // check for the end
+  b.hs  .Engine_Assemble_Text_Last                    // branch at the end
+  ldrb  w9, [x19]                                     // load the character
+  cmp   w9, #0x0A                                     // end of line?
+  b.ne  .Engine_Assemble_Text_Advance                 // branch if not
+  mov   x1, x19                                       // line end
+  sub   x1, x1, x21                                   // line length
+  cbz   x1, .Engine_Assemble_Text_Next                // branch if the line is empty
+  sub   x9, x19, #1                                   // previous character
+  ldrb  w10, [x9]                                     // load the previous character
+  cmp   w10, #0x0D                                    // carriage return?
+  b.ne  .Engine_Assemble_Text_Line                    // branch if not
+  sub   x1, x1, #1                                    // drop the carriage return
+.Engine_Assemble_Text_Line:
+  mov   x0, x21                                       // line start
+  bl    _Engine_Assemble_Line                         // assemble the line
+  cbnz  x0, .Engine_Assemble_Text_Error               // branch on error
+.Engine_Assemble_Text_Next:
+  add   x21, x19, #1                                  // next line start
+.Engine_Assemble_Text_Advance:
+  add   x19, x19, #1                                  // advance the cursor
+  b     .Engine_Assemble_Text_Loop                    // process the next character
+.Engine_Assemble_Text_Last:
+  mov   x1, x19                                       // line end
+  sub   x1, x1, x21                                   // line length
+  cbz   x1, .Engine_Assemble_Text_Success             // branch if the line is empty
+  mov   x0, x21                                       // line start
+  bl    _Engine_Assemble_Line                         // assemble the last line
+  cbnz  x0, .Engine_Assemble_Text_Error               // branch on error
+.Engine_Assemble_Text_Success:
+  mov   x0, #0                                        // report success
+  b     .Engine_Assemble_Text_Epilogue
+.Engine_Assemble_Text_Error:
+  mov   x0, #1                                        // report an error
+.Engine_Assemble_Text_Epilogue:
+  ldp   x23, x24, [sp, #48]                           // restore callee-saved registers
+  ldp   x21, x22, [sp, #32]                           // restore callee-saved registers
+  ldp   x19, x20, [sp, #16]                           // restore callee-saved registers
+  ldp   x29, x30, [sp], #64                           // restore frame pointer and link register
+  ret                                                 // return to caller
