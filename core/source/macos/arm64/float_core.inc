@@ -81,3 +81,50 @@ get_float_unnormalization:
   mov   x0, #0                                        ; no leading zeros
   mov   x1, #1                                        ; value is zero
   ret                                                 ; return to caller
+
+FLOAT_INFINITE = 2                                    ; infinite value flag
+
+; @brief   Rounds the mantissa of a float to the nearest representable value.
+;
+; @details Rounds half to even using the extra mantissa tail bits.
+;
+; @param   x0  FloatData
+; @retval  None
+round_float:
+.round_float_Prologue:
+  adr   x9, mantissa_tail                             ; tail address
+  ldr   w10, [x9]                                     ; load the tail
+  tst   w10, #80000000h                               ; is the rounding bit set?
+  beq   .round_float_Done                             ; branch if not
+  mov   w11, #80000000h                               ; rounding bit mask
+  bic   w12, w10, w11                                 ; check for lower bits
+  cbnz  w12, .round_float_Up                          ; branch if any are set
+  add   x12, x0, #FloatData.mantissa                  ; mantissa address
+  ldr   w12, [x12, #12]                               ; load the lowest segment
+  tst   w12, #1                                       ; is it odd?
+  beq   .round_float_Done                             ; branch if it is even
+.round_float_Up:
+  mov   w13, #MANTISSA_SEGMENTS                       ; segment count
+.round_float_Increment:
+  sub   x14, x13, #1                                  ; segment offset
+  lsl   x14, x14, #2                                  ; byte offset
+  add   x15, x0, #FloatData.mantissa                  ; mantissa address
+  ldr   w12, [x15, x14]                               ; load the segment
+  add   w12, w12, #1                                  ; increment the segment
+  str   w12, [x15, x14]                               ; store the segment
+  cbnz  w12, .round_float_Done                        ; branch if it did not wrap
+  sub   w13, w13, #1                                  ; previous segment
+  cbnz  w13, .round_float_Increment                   ; branch if more segments
+  mov   w12, #80000000h                               ; top bit
+  str   w12, [x0, FloatData.mantissa]                 ; restore the mantissa
+  ldr   w12, [x0, FloatData.exponent]                 ; load the exponent
+  adds  w12, w12, #1                                  ; increment the exponent
+  str   w12, [x0, FloatData.exponent]                 ; store the exponent
+  bvs   .round_float_Overflow                         ; branch on overflow
+.round_float_Done:
+  ret                                                 ; return to caller
+.round_float_Overflow:
+  ldr   w12, [x0, FloatData.attributes]               ; load the attributes
+  orr   w12, w12, #FLOAT_INFINITE                     ; mark it infinite
+  str   w12, [x0, FloatData.attributes]               ; store the attributes
+  ret                                                 ; return to caller
