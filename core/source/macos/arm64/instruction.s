@@ -127,11 +127,32 @@ mnemonic_nop:
   .ascii "nop"                                        // nop mnemonic
 mnemonic_ret:
   .ascii "ret"                                        // ret mnemonic
+mnemonic_isb:
+  .ascii "isb"                                        // isb mnemonic
+mnemonic_dsb:
+  .ascii "dsb"                                        // dsb mnemonic
+mnemonic_dmb:
+  .ascii "dmb"                                        // dmb mnemonic
+mnemonic_yield:
+  .ascii "yield"                                      // yield mnemonic
+mnemonic_wfe:
+  .ascii "wfe"                                        // wfe mnemonic
+mnemonic_wfi:
+  .ascii "wfi"                                        // wfi mnemonic
+mnemonic_sev:
+  .ascii "sev"                                        // sev mnemonic
 mnemonic_svc:
   .ascii "svc"                                        // svc mnemonic
 
 .p2align 3                                            // align to 8-byte boundary
 fixed_instructions:
+  .quad mnemonic_isb, 3, 0xD5033FDF                   // isb encoding
+  .quad mnemonic_dsb, 3, 0xD5033F9F                   // dsb encoding
+  .quad mnemonic_dmb, 3, 0xD5033FBF                   // dmb encoding
+  .quad mnemonic_yield, 5, 0xD503203F                 // yield encoding
+  .quad mnemonic_wfe, 3, 0xD503205F                   // wfe encoding
+  .quad mnemonic_wfi, 3, 0xD503207F                   // wfi encoding
+  .quad mnemonic_sev, 3, 0xD503209F                   // sev encoding
   .quad mnemonic_nop, 3, 0xD503201F                   // nop encoding
   .quad mnemonic_ret, 3, 0xD65F03C0                   // ret encoding
-.equ FIXED_COUNT, 2                                   // fixed instruction count
+.equ FIXED_COUNT, 9                                   // fixed instruction count
