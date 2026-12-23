@@ -14,7 +14,7 @@
 
 .equ OUTPUT_SIZE, 0x1000                              // output buffer size
 .equ OUTPUT_LENGTH, 11                                // expected output length
-.equ PROGRAM_LENGTH, 173                              // multi-line program length
+.equ PROGRAM_LENGTH, 218                              // multi-line program length
 .equ ORIGIN_ADDRESS, 0x100                            // expected origin
 .equ SYMBOL_TYPE, 0                                   // symbol type field
 .equ SYMBOL_VALUE, 8                                  // symbol value field
@@ -183,7 +183,7 @@ _Engine_Test_Start:
   adrp  x9, engine_used@PAGE                          // used page
   add   x9, x9, engine_used@PAGEOFF                   // used address
   ldr   x10, [x9]                                     // used length
-  cmp   x10, #23                                      // check the length
+  cmp   x10, #25                                      // check the length
   b.ne  .Engine_Test_Start_Failed                     // branch on mismatch
   adrp  x9, engine_output@PAGE                        // output page
   add   x9, x9, engine_output@PAGEOFF                 // output address
@@ -193,6 +193,12 @@ _Engine_Test_Start:
   b.ne  .Engine_Test_Start_Failed                     // branch on mismatch
   ldrb  w10, [x9, #22]                                // second conditional byte
   cmp   w10, #0x44                                    // check the value
+  b.ne  .Engine_Test_Start_Failed                     // branch on mismatch
+  ldrb  w10, [x9, #23]                                // first macro byte
+  cmp   w10, #0xAA                                    // check the value
+  b.ne  .Engine_Test_Start_Failed                     // branch on mismatch
+  ldrb  w10, [x9, #24]                                // second macro byte
+  cmp   w10, #0xAA                                    // check the value
   b.ne  .Engine_Test_Start_Failed                     // branch on mismatch
 
 .Engine_Test_Start_Error:
@@ -217,7 +223,7 @@ _Engine_Test_Start:
 .section __DATA,__data                                // data section
 
 line_program:
-.ascii "a = 2\nb = a + 3\norg 0x40\nlabel2:\ndb b\ndw 0x1234\ndd 0x56789ABC\nrb 3\nif a\ndb 0x11\nelse\ndb 0x22\nend if\nif 0\ndb 0x33\nelse\ndb 0x44\nend if\nif 0\nif 1\ndb 0x55\nend if\ndb 0x66\nend if\n" // multi-line program
+.ascii "a = 2\nb = a + 3\norg 0x40\nlabel2:\ndb b\ndw 0x1234\ndd 0x56789ABC\nrb 3\nif a\ndb 0x11\nelse\ndb 0x22\nend if\nif 0\ndb 0x33\nelse\ndb 0x44\nend if\nif 0\nif 1\ndb 0x55\nend if\ndb 0x66\nend if\nmacro double\ndb 0xAA\nend macro\ndouble\ndouble\n" // multi-line program
 name_a:
   .ascii "a"                                          // a symbol name
 name_b:
