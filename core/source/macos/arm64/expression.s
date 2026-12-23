@@ -40,8 +40,11 @@ _Expression_Evaluate:
   cbnz  x1, .Expression_Evaluate_Epilogue             // branch on error
   bl    expression_skip_spaces                        // skip trailing spaces
   cmp   x19, x20                                      // check for trailing text
-  b.hs  .Expression_Evaluate_Epilogue                 // branch if none
+  b.hs  .Expression_Evaluate_Success                  // branch if none
   mov   x1, #1                                        // report an error
+  b     .Expression_Evaluate_Epilogue                 // return the status
+.Expression_Evaluate_Success:
+  mov   x1, #0                                        // report success
 .Expression_Evaluate_Epilogue:
   ldp   x21, x22, [sp, #32]                           // restore callee-saved registers
   ldp   x19, x20, [sp, #16]                           // restore callee-saved registers
@@ -96,7 +99,6 @@ expression_parse_add_sub:
 .expression_parse_add_sub_Prologue:
   stp   x29, x30, [sp, #-48]!                         // save frame pointer and link register
   mov   x29, sp                                       // set frame pointer
-  stp   x19, x20, [sp, #16]                           // save callee-saved registers
   stp   x21, x22, [sp, #32]                           // save callee-saved registers
   bl    expression_parse_mul_div                      // parse the first term
   cbnz  x1, .expression_parse_add_sub_Epilogue        // branch on error
@@ -126,7 +128,6 @@ expression_parse_add_sub:
   mov   x0, x21                                       // restore the accumulator
 .expression_parse_add_sub_Epilogue:
   ldp   x21, x22, [sp, #32]                           // restore callee-saved registers
-  ldp   x19, x20, [sp, #16]                           // restore callee-saved registers
   ldp   x29, x30, [sp], #48                           // restore frame pointer and link register
   ret                                                 // return to caller
 
@@ -134,7 +135,6 @@ expression_parse_mul_div:
 .expression_parse_mul_div_Prologue:
   stp   x29, x30, [sp, #-48]!                         // save frame pointer and link register
   mov   x29, sp                                       // set frame pointer
-  stp   x19, x20, [sp, #16]                           // save callee-saved registers
   stp   x21, x22, [sp, #32]                           // save callee-saved registers
   bl    expression_parse_unary                        // parse the first factor
   cbnz  x1, .expression_parse_mul_div_Epilogue        // branch on error
@@ -168,7 +168,6 @@ expression_parse_mul_div:
   mov   x1, #1                                        // report an error
 .expression_parse_mul_div_Epilogue:
   ldp   x21, x22, [sp, #32]                           // restore callee-saved registers
-  ldp   x19, x20, [sp, #16]                           // restore callee-saved registers
   ldp   x29, x30, [sp], #48                           // restore frame pointer and link register
   ret                                                 // return to caller
 
@@ -176,7 +175,6 @@ expression_parse_unary:
 .expression_parse_unary_Prologue:
   stp   x29, x30, [sp, #-48]!                         // save frame pointer and link register
   mov   x29, sp                                       // set frame pointer
-  stp   x19, x20, [sp, #16]                           // save callee-saved registers
   stp   x21, x22, [sp, #32]                           // save callee-saved registers
   bl    expression_skip_spaces                        // skip spaces
   cmp   x19, x20                                      // check for the end
@@ -223,7 +221,6 @@ expression_parse_unary:
   mov   x1, #1                                        // report an error
 .expression_parse_unary_Epilogue:
   ldp   x21, x22, [sp, #32]                           // restore callee-saved registers
-  ldp   x19, x20, [sp, #16]                           // restore callee-saved registers
   ldp   x29, x30, [sp], #48                           // restore frame pointer and link register
   ret                                                 // return to caller
 
@@ -231,7 +228,6 @@ expression_parse_number:
 .expression_parse_number_Prologue:
   stp   x29, x30, [sp, #-32]!                         // save frame pointer and link register
   mov   x29, sp                                       // set frame pointer
-  stp   x19, x20, [sp, #16]                           // save callee-saved registers
   mov   x0, #0                                        // parsed value
   mov   x9, #0                                        // digit count
   cmp   x19, x20                                      // check for the end
@@ -294,7 +290,6 @@ expression_parse_number:
 .expression_parse_number_Done:
   mov   x1, #0                                        // report success
 .expression_parse_number_Epilogue:
-  ldp   x19, x20, [sp, #16]                           // restore callee-saved registers
   ldp   x29, x30, [sp], #32                           // restore frame pointer and link register
   ret                                                 // return to caller
 
@@ -302,7 +297,6 @@ expression_parse_symbol:
 .expression_parse_symbol_Prologue:
   stp   x29, x30, [sp, #-48]!                         // save frame pointer and link register
   mov   x29, sp                                       // set frame pointer
-  stp   x19, x20, [sp, #16]                           // save callee-saved registers
   stp   x21, x22, [sp, #32]                           // save callee-saved registers
   mov   x9, x19                                       // identifier start
 .expression_parse_symbol_Loop:
@@ -342,6 +336,5 @@ expression_parse_symbol:
   mov   x1, #1                                        // report an error
 .expression_parse_symbol_Epilogue:
   ldp   x21, x22, [sp, #32]                           // restore callee-saved registers
-  ldp   x19, x20, [sp, #16]                           // restore callee-saved registers
   ldp   x29, x30, [sp], #48                           // restore frame pointer and link register
   ret                                                 // return to caller

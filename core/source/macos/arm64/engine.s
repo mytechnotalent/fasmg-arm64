@@ -1,0 +1,312 @@
+/**
+ * FILE: engine.s
+ *
+ * DESCRIPTION:
+ * AArch64 assembler engine for fasmg. Processes source lines, defines
+ * symbols, and emits directive data.
+ *
+ * AUTHOR: Kevin Thomas
+ * CREATION DATE: December 23, 2026
+ * UPDATE DATE: December 23, 2026
+ */
+
+.arch armv8-a                                         // target ARMv8-A
+
+.equ SYMBOL_TYPE, 0                                   // symbol type field
+.equ SYMBOL_VALUE, 8                                  // symbol value field
+
+/**
+ * Initialize the .text section.
+ * The .text section contains executable code.
+ */
+.section __TEXT,__text,regular,pure_instructions      // code section
+.p2align 2                                            // align to 4-byte boundary
+
+/**
+ * @brief   Initializes the assembler engine.
+ *
+ * @param   x0  output buffer size
+ * @retval  x0  zero on success
+ */
+.global _Engine_Initialize                            // export the routine
+_Engine_Initialize:
+.Engine_Initialize_Prologue:
+  stp   x29, x30, [sp, #-32]!                         // save frame pointer and link register
+  mov   x29, sp                                       // set frame pointer
+  stp   x19, x20, [sp, #16]                           // save callee-saved registers
+  mov   x19, x0                                       // keep the buffer size
+  mov   x0, #8                                        // hash bits
+  bl    _Symbol_Initialize                            // initialize the symbols
+  mov   x0, x19                                       // requested buffer size
+  bl    _Memory_Allocate                              // allocate the output buffer
+  adrp  x9, engine_output@PAGE                        // output page
+  add   x9, x9, engine_output@PAGEOFF                 // output address
+  str   x0, [x9]                                      // store the buffer
+  adrp  x9, engine_capacity@PAGE                      // capacity page
+  add   x9, x9, engine_capacity@PAGEOFF               // capacity address
+  str   x1, [x9]                                      // store the capacity
+  adrp  x9, engine_used@PAGE                          // used page
+  add   x9, x9, engine_used@PAGEOFF                   // used address
+  str   xzr, [x9]                                     // no output yet
+  adrp  x9, engine_address@PAGE                       // address page
+  add   x9, x9, engine_address@PAGEOFF                // address address
+  str   xzr, [x9]                                     // start at zero
+  mov   x0, #0                                        // report success
+  ldp   x19, x20, [sp, #16]                           // restore callee-saved registers
+  ldp   x29, x30, [sp], #32                           // restore frame pointer and link register
+  ret                                                 // return to caller
+
+/**
+ * @brief   Assembles an ASCIIZ source line.
+ *
+ * @param   x0  source line
+ * @retval  x0  zero on success, one on error
+ */
+.global _Engine_Assemble_String                       // export the routine
+_Engine_Assemble_String:
+.Engine_Assemble_String_Prologue:
+  mov   x1, #0                                        // line length
+.Engine_Assemble_String_Measure:
+  ldrb  w2, [x0, x1]                                  // load a character
+  cbz   w2, .Engine_Assemble_String_Ready             // stop at the terminator
+  add   x1, x1, #1                                    // count the character
+  b     .Engine_Assemble_String_Measure               // measure the next character
+.Engine_Assemble_String_Ready:
+  b     _Engine_Assemble_Line                         // assemble the line
+
+/**
+ * @brief   Assembles one source line.
+ *
+ * @details Supports symbol definitions (`name = expression`), labels
+ *          (`name:`), and the `db`, `dq`, and `org` directives.
+ *
+ * @param   x0  line text
+ * @param   x1  line length
+ * @retval  x0  zero on success, one on error
+ */
+.global _Engine_Assemble_Line                         // export the routine
+_Engine_Assemble_Line:
+.Engine_Assemble_Line_Prologue:
+  stp   x29, x30, [sp, #-64]!                         // save frame pointer and link register
+  mov   x29, sp                                       // set frame pointer
+  stp   x19, x20, [sp, #16]                           // save callee-saved registers
+  stp   x21, x22, [sp, #32]                           // save callee-saved registers
+  stp   x23, x24, [sp, #48]                           // save callee-saved registers
+  mov   x19, x0                                       // line cursor
+  add   x20, x0, x1                                   // line end
+.Engine_Assemble_Line_Skip:
+  bl    engine_skip_spaces                            // skip leading spaces
+  cmp   x19, x20                                      // check for the end
+  b.hs  .Engine_Assemble_Line_Success                 // branch if the line is empty
+.Engine_Assemble_Line_Name:
+  mov   x21, x19                                      // name start
+.Engine_Assemble_Line_Name_Loop:
+  cmp   x19, x20                                      // check for the end
+  b.hs  .Engine_Assemble_Line_Name_Done               // branch at the end
+  ldrb  w9, [x19]                                     // load the character
+  cmp   w9, #'_'                                      // underscore?
+  b.eq  .Engine_Assemble_Line_Name_Accept             // accept it
+  cmp   w9, #'.'                                      // dot?
+  b.eq  .Engine_Assemble_Line_Name_Accept             // accept it
+  cmp   w9, #'0'                                      // digit range?
+  b.lo  .Engine_Assemble_Line_Name_Letter             // branch if below
+  cmp   w9, #'9'                                      // digit range?
+  b.hi  .Engine_Assemble_Line_Name_Letter             // branch if above
+  b     .Engine_Assemble_Line_Name_Accept             // accept the digit
+.Engine_Assemble_Line_Name_Letter:
+  orr   w10, w9, #0x20                                // fold to lowercase
+  cmp   w10, #'a'                                     // letter range?
+  b.lo  .Engine_Assemble_Line_Name_Done               // stop if below
+  cmp   w10, #'z'                                     // letter range?
+  b.hi  .Engine_Assemble_Line_Name_Done               // stop if above
+.Engine_Assemble_Line_Name_Accept:
+  add   x19, x19, #1                                  // advance the cursor
+  b     .Engine_Assemble_Line_Name_Loop               // scan the next character
+.Engine_Assemble_Line_Name_Done:
+  sub   x22, x19, x21                                 // name length
+  cbz   x22, .Engine_Assemble_Line_Error              // branch if there is no name
+  bl    engine_skip_spaces                            // skip spaces
+  cmp   x19, x20                                      // check for the end
+  b.hs  .Engine_Assemble_Line_Error                   // branch if the line is incomplete
+  ldrb  w9, [x19]                                     // load the character
+  cmp   w9, #'='                                      // assignment?
+  b.eq  .Engine_Assemble_Line_Equ                     // branch if it is
+  cmp   w9, #':'                                      // label?
+  b.eq  .Engine_Assemble_Line_Label                   // branch if it is
+  b     .Engine_Assemble_Line_Directive               // otherwise a directive
+.Engine_Assemble_Line_Equ:
+  add   x19, x19, #1                                  // skip the equals sign
+  mov   x0, x19                                       // expression text
+  sub   x1, x20, x19                                  // expression length
+  bl    _Expression_Evaluate                          // evaluate the expression
+  cbnz  x1, .Engine_Assemble_Line_Error               // branch on error
+  mov   x3, x0                                        // symbol value
+  mov   x0, x21                                       // name address
+  mov   x1, x22                                       // name length
+  mov   x2, #0                                        // symbol type
+  bl    _Symbol_Insert                                // define the symbol
+  b     .Engine_Assemble_Line_Success                 // done
+.Engine_Assemble_Line_Label:
+  add   x19, x19, #1                                  // skip the colon
+  mov   x0, x21                                       // name address
+  mov   x1, x22                                       // name length
+  mov   x2, #0                                        // symbol type
+  adrp  x3, engine_address@PAGE                       // address page
+  add   x3, x3, engine_address@PAGEOFF                // address address
+  ldr   x3, [x3]                                      // current address
+  bl    _Symbol_Insert                                // define the label
+  b     .Engine_Assemble_Line_Skip                    // process the rest of the line
+.Engine_Assemble_Line_Directive:
+  cmp   x22, #2                                       // two-character directive?
+  b.ne  .Engine_Assemble_Line_Check_Org               // branch if not
+  mov   x0, x21                                       // name address
+  adrp  x1, dir_db@PAGE                               // directive page
+  add   x1, x1, dir_db@PAGEOFF                        // directive address
+  mov   x2, #2                                        // name length
+  bl    _Memory_Compare                               // compare the names
+  cbz   x0, .Engine_Assemble_Line_Emit_Byte           // branch if it matches
+  mov   x0, x21                                       // name address
+  adrp  x1, dir_dq@PAGE                               // directive page
+  add   x1, x1, dir_dq@PAGEOFF                        // directive address
+  mov   x2, #2                                        // name length
+  bl    _Memory_Compare                               // compare the names
+  cbz   x0, .Engine_Assemble_Line_Emit_Qword          // branch if it matches
+  b     .Engine_Assemble_Line_Error                   // unknown directive
+.Engine_Assemble_Line_Check_Org:
+  cmp   x22, #3                                       // three-character directive?
+  b.ne  .Engine_Assemble_Line_Error                   // branch if not
+  mov   x0, x21                                       // name address
+  adrp  x1, dir_org@PAGE                              // directive page
+  add   x1, x1, dir_org@PAGEOFF                       // directive address
+  mov   x2, #3                                        // name length
+  bl    _Memory_Compare                               // compare the names
+  cbnz  x0, .Engine_Assemble_Line_Error               // branch if it does not match
+  mov   x0, x19                                       // expression text
+  sub   x1, x20, x19                                  // expression length
+  bl    _Expression_Evaluate                          // evaluate the address
+  cbnz  x1, .Engine_Assemble_Line_Error               // branch on error
+  adrp  x9, engine_address@PAGE                       // address page
+  add   x9, x9, engine_address@PAGEOFF                // address address
+  str   x0, [x9]                                      // set the address
+  b     .Engine_Assemble_Line_Success                 // done
+.Engine_Assemble_Line_Emit_Byte:
+  mov   x23, #1                                       // element size
+  b     .Engine_Assemble_Line_Emit
+.Engine_Assemble_Line_Emit_Qword:
+  mov   x23, #8                                       // element size
+.Engine_Assemble_Line_Emit:
+  mov   x0, x19                                       // expression text
+  sub   x1, x20, x19                                  // expression length
+  bl    _Expression_Evaluate_Prefix                   // evaluate one value
+  cbnz  x1, .Engine_Assemble_Line_Error               // branch on error
+  mov   x24, x2                                       // keep the end cursor
+  bl    engine_emit                                   // emit the value
+  cbnz  x0, .Engine_Assemble_Line_Error               // branch on error
+  mov   x19, x24                                      // continue after the value
+  bl    engine_skip_spaces                            // skip spaces
+  cmp   x19, x20                                      // check for the end
+  b.hs  .Engine_Assemble_Line_Success                 // branch when done
+  ldrb  w9, [x19]                                     // load the character
+  cmp   w9, #','                                      // separator?
+  b.ne  .Engine_Assemble_Line_Error                   // branch if not
+  add   x19, x19, #1                                  // skip the separator
+  b     .Engine_Assemble_Line_Emit                    // emit the next value
+.Engine_Assemble_Line_Success:
+  mov   x0, #0                                        // report success
+  b     .Engine_Assemble_Line_Epilogue
+.Engine_Assemble_Line_Error:
+  mov   x0, #1                                        // report an error
+.Engine_Assemble_Line_Epilogue:
+  ldp   x23, x24, [sp, #48]                           // restore callee-saved registers
+  ldp   x21, x22, [sp, #32]                           // restore callee-saved registers
+  ldp   x19, x20, [sp, #16]                           // restore callee-saved registers
+  ldp   x29, x30, [sp], #64                           // restore frame pointer and link register
+  ret                                                 // return to caller
+
+; @brief   Skips spaces and tabs.
+;
+; @param   x19 cursor (updated)
+; @param   x20 line end
+; @retval  None
+engine_skip_spaces:
+.engine_skip_spaces_Loop:
+  cmp   x19, x20                                      // check for the end
+  b.hs  .engine_skip_spaces_Done                      // branch at the end
+  ldrb  w9, [x19]                                     // load the character
+  cmp   w9, #' '                                      // space?
+  b.eq  .engine_skip_spaces_Advance                   // branch if it is
+  cmp   w9, #9                                        // tab?
+  b.ne  .engine_skip_spaces_Done                      // branch if not
+.engine_skip_spaces_Advance:
+  add   x19, x19, #1                                  // advance the cursor
+  b     .engine_skip_spaces_Loop                      // check the next character
+.engine_skip_spaces_Done:
+  ret                                                 // return to caller
+
+; @brief   Emits a value into the output buffer.
+;
+; @param   x0  value
+; @param   x23 element size in bytes
+; @retval  x0  zero on success, one on error
+engine_emit:
+.engine_emit_Prologue:
+  adrp  x9, engine_used@PAGE                          // used page
+  add   x9, x9, engine_used@PAGEOFF                   // used address
+  ldr   x10, [x9]                                     // used length
+  add   x11, x10, x23                                 // new used length
+  adrp  x12, engine_capacity@PAGE                     // capacity page
+  add   x12, x12, engine_capacity@PAGEOFF             // capacity address
+  ldr   x13, [x12]                                    // capacity
+  cmp   x11, x13                                      // check the capacity
+  b.hi  .engine_emit_Overflow                         // branch on overflow
+  adrp  x12, engine_output@PAGE                       // output page
+  add   x12, x12, engine_output@PAGEOFF               // output address
+  ldr   x12, [x12]                                    // output buffer
+  add   x12, x12, x10                                 // destination
+  mov   x14, #0                                       // byte index
+.engine_emit_Loop:
+  cmp   x14, x23                                      // check the size
+  b.hs  .engine_emit_Done                             // branch when done
+  lsl   x15, x14, #3                                  // bit offset
+  lsr   x15, x0, x15                                  // extract the byte
+  strb  w15, [x12, x14]                               // store the byte
+  add   x14, x14, #1                                  // advance the index
+  b     .engine_emit_Loop                             // emit the next byte
+.engine_emit_Done:
+  str   x11, [x9]                                     // store the used length
+  mov   x0, #0                                        // report success
+  ret                                                 // return to caller
+.engine_emit_Overflow:
+  mov   x0, #1                                        // report an error
+  ret                                                 // return to caller
+
+/**
+ * Test data and constants.
+ * The data section is used for static data.
+ */
+.section __DATA,__data                                // data section
+
+dir_db:
+  .ascii "db"                                         // byte data directive
+dir_dq:
+  .ascii "dq"                                         // qword data directive
+dir_org:
+  .ascii "org"                                        // address directive
+
+/**
+ * Uninitialized global data.
+ * The .bss section is used for uninitialized global or static variables.
+ */
+.section __DATA,__bss                                 // BSS section
+.p2align 3                                            // align to 8-byte boundary
+
+.global engine_output, engine_used, engine_address    // export the state
+
+engine_output:
+  .zero 8                                             // output buffer
+engine_capacity:
+  .zero 8                                             // output capacity
+engine_used:
+  .zero 8                                             // output length
+engine_address:
+  .zero 8                                             // current address

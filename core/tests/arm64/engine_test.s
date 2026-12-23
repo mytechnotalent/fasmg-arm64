@@ -1,0 +1,170 @@
+/**
+ * FILE: engine_test.s
+ *
+ * DESCRIPTION:
+ * AArch64 assembler engine test. Assembles a small source with symbol
+ * definitions, a label, an origin, and byte and qword data.
+ *
+ * AUTHOR: Kevin Thomas
+ * CREATION DATE: December 23, 2026
+ * UPDATE DATE: December 23, 2026
+ */
+
+.arch armv8-a                                         // target ARMv8-A
+
+.equ OUTPUT_SIZE, 0x1000                              // output buffer size
+.equ OUTPUT_LENGTH, 11                                // expected output length
+.equ ORIGIN_ADDRESS, 0x100                            // expected origin
+.equ SYMBOL_TYPE, 0                                   // symbol type field
+.equ SYMBOL_VALUE, 8                                  // symbol value field
+
+/**
+ * Initialize the .text section.
+ * The .text section contains executable code.
+ */
+.section __TEXT,__text,regular,pure_instructions      // code section
+.p2align 2                                            // align to 4-byte boundary
+
+/**
+ * @brief   Entry point.
+ *
+ * @param   None
+ * @retval  None
+ */
+.global _Engine_Test_Start                            // export the entry point
+_Engine_Test_Start:
+.Engine_Test_Start_Initialize:
+  mov   x21, #1                                       ; failure stage
+  mov   x0, #OUTPUT_SIZE                              // output buffer size
+  bl    _Engine_Initialize                            // initialize the engine
+.Engine_Test_Start_Value:
+  mov   x21, #2                                       ; failure stage
+  adrp  x0, line_value@PAGE
+  add   x0, x0, line_value@PAGEOFF                    // source line
+  bl    _Engine_Assemble_String                       // assemble it
+  cbnz  x0, .Engine_Test_Start_Failed                 // branch on error
+.Engine_Test_Start_Count:
+  mov   x21, #3                                       ; failure stage
+  adrp  x0, line_count@PAGE
+  add   x0, x0, line_count@PAGEOFF                    // source line
+  bl    _Engine_Assemble_String                       // assemble it
+  cbnz  x0, .Engine_Test_Start_Failed                 // branch on error
+.Engine_Test_Start_Origin:
+  mov   x21, #4                                       ; failure stage
+  adrp  x0, line_origin@PAGE
+  add   x0, x0, line_origin@PAGEOFF                   // source line
+  bl    _Engine_Assemble_String                       // assemble it
+  cbnz  x0, .Engine_Test_Start_Failed                 // branch on error
+.Engine_Test_Start_Label:
+  mov   x21, #5                                       ; failure stage
+  adrp  x0, line_label@PAGE
+  add   x0, x0, line_label@PAGEOFF                    // source line
+  bl    _Engine_Assemble_String                       // assemble it
+  cbnz  x0, .Engine_Test_Start_Failed                 // branch on error
+.Engine_Test_Start_Data:
+  mov   x21, #6                                       ; failure stage
+  adrp  x0, line_data@PAGE
+  add   x0, x0, line_data@PAGEOFF                     // source line
+  bl    _Engine_Assemble_String                       // assemble it
+  cbnz  x0, .Engine_Test_Start_Failed                 // branch on error
+.Engine_Test_Start_Qword:
+  mov   x21, #7                                       ; failure stage
+  adrp  x0, line_qword@PAGE
+  add   x0, x0, line_qword@PAGEOFF                    // source line
+  bl    _Engine_Assemble_String                       // assemble it
+  cbnz  x0, .Engine_Test_Start_Failed                 // branch on error
+.Engine_Test_Start_Check_Value:
+  mov   x21, #8                                       ; failure stage
+  adrp  x0, name_value@PAGE
+  add   x0, x0, name_value@PAGEOFF                    // symbol name
+  mov   x1, #5                                        // name length
+  bl    _Symbol_Find                                  // look the symbol up
+  cbz   x0, .Engine_Test_Start_Failed                 // branch if missing
+  ldr   x10, [x0, #SYMBOL_VALUE]                      // symbol value
+  cmp   x10, #5                                       // check the value
+  b.ne  .Engine_Test_Start_Failed                     // branch on mismatch
+.Engine_Test_Start_Check_Count:
+  mov   x21, #9                                       ; failure stage
+  adrp  x0, name_count@PAGE
+  add   x0, x0, name_count@PAGEOFF                    // symbol name
+  mov   x1, #5                                        // name length
+  bl    _Symbol_Find                                  // look the symbol up
+  cbz   x0, .Engine_Test_Start_Failed                 // branch if missing
+  ldr   x10, [x0, #SYMBOL_VALUE]                      // symbol value
+  cmp   x10, #15                                      // check the value
+  b.ne  .Engine_Test_Start_Failed                     // branch on mismatch
+.Engine_Test_Start_Check_Start:
+  mov   x21, #10                                       ; failure stage
+  adrp  x0, name_start@PAGE
+  add   x0, x0, name_start@PAGEOFF                    // symbol name
+  mov   x1, #5                                        // name length
+  bl    _Symbol_Find                                  // look the symbol up
+  cbz   x0, .Engine_Test_Start_Failed                 // branch if missing
+  ldr   x10, [x0, #SYMBOL_VALUE]                      // symbol value
+  cmp   x10, #ORIGIN_ADDRESS                          // check the value
+  b.ne  .Engine_Test_Start_Failed                     // branch on mismatch
+.Engine_Test_Start_Check_Output:
+  mov   x21, #11                                       ; failure stage
+  adrp  x9, engine_output@PAGE                        // output page
+  add   x9, x9, engine_output@PAGEOFF                 // output address
+  ldr   x9, [x9]                                      // output buffer
+  ldrb  w10, [x9]                                     // first byte
+  cmp   w10, #5                                       // check the value
+  b.ne  .Engine_Test_Start_Failed                     // branch on mismatch
+  ldrb  w10, [x9, #1]                                 // second byte
+  cmp   w10, #15                                      // check the value
+  b.ne  .Engine_Test_Start_Failed                     // branch on mismatch
+  ldrb  w10, [x9, #2]                                 // third byte
+  cmp   w10, #0xFF                                    // check the value
+  b.ne  .Engine_Test_Start_Failed                     // branch on mismatch
+  ldr   x10, [x9, #3]                                 // qword data
+  cmp   x10, #20                                      // check the value
+  b.ne  .Engine_Test_Start_Failed                     // branch on mismatch
+.Engine_Test_Start_Check_Length:
+  mov   x21, #12                                       ; failure stage
+  adrp  x9, engine_used@PAGE                          // used page
+  add   x9, x9, engine_used@PAGEOFF                   // used address
+  ldr   x10, [x9]                                     // used length
+  cmp   x10, #OUTPUT_LENGTH                           // check the length
+  b.ne  .Engine_Test_Start_Failed                     // branch on mismatch
+.Engine_Test_Start_Error:
+  mov   x21, #13                                       ; failure stage
+  adrp  x0, line_error@PAGE
+  add   x0, x0, line_error@PAGEOFF                    // invalid source line
+  bl    _Engine_Assemble_String                       // assemble it
+  cmp   x0, #1                                        // expect an error
+  b.ne  .Engine_Test_Start_Failed                     // branch on mismatch
+.Engine_Test_Start_Success:
+  mov   x0, #0                                        // success status
+  b     .Engine_Test_Start_Exit
+.Engine_Test_Start_Failed:
+  mov   x0, x21                                       // failure stage
+.Engine_Test_Start_Exit:
+  bl    _Runtime_Exit                                 // exit the process
+
+/**
+ * Test data and constants.
+ * The data section is used for static data.
+ */
+.section __DATA,__data                                // data section
+
+line_value:
+  .asciz "value = 5"                                  // symbol assignment
+line_count:
+  .asciz "count = value * 3"                          // symbol expression
+line_origin:
+  .asciz "org 0x100"                                  // origin directive
+line_label:
+  .asciz "start:"                                     // label definition
+line_data:
+  .asciz "db value, count, 0xFF"                      // byte data
+line_qword:
+  .asciz "dq value+count"                             // qword data
+line_error:
+  .asciz "bogus 1"                                    // invalid directive
+name_value:
+  .ascii "value"                                      // value symbol name
+name_count:
+  .ascii "count"                                      // count symbol name
+name_start:
+  .ascii "start"                                      // start symbol name
