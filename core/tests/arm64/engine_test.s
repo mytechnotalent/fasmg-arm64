@@ -14,7 +14,7 @@
 
 .equ OUTPUT_SIZE, 0x1000                              // output buffer size
 .equ OUTPUT_LENGTH, 11                                // expected output length
-.equ PROGRAM_LENGTH, 38                               // multi-line program length
+.equ PROGRAM_LENGTH, 67                               // multi-line program length
 .equ ORIGIN_ADDRESS, 0x100                            // expected origin
 .equ SYMBOL_TYPE, 0                                   // symbol type field
 .equ SYMBOL_VALUE, 8                                  // symbol value field
@@ -169,6 +169,22 @@ _Engine_Test_Start:
   ldrb  w10, [x9, #11]                                // appended byte
   cmp   w10, #5                                       // check the value
   b.ne  .Engine_Test_Start_Failed                     // branch on mismatch
+  ldrb  w10, [x9, #12]                                // word low byte
+  cmp   w10, #0x34                                    // check the value
+  b.ne  .Engine_Test_Start_Failed                     // branch on mismatch
+  ldrb  w10, [x9, #14]                                // dword low byte
+  cmp   w10, #0xBC                                    // check the value
+  b.ne  .Engine_Test_Start_Failed                     // branch on mismatch
+  ldrb  w10, [x9, #17]                                // dword high byte
+  cmp   w10, #0x56                                    // check the value
+  b.ne  .Engine_Test_Start_Failed                     // branch on mismatch
+  ldrb  w10, [x9, #20]                                // reserved byte
+  cbnz  w10, .Engine_Test_Start_Failed                // branch if not cleared
+  adrp  x9, engine_used@PAGE                          // used page
+  add   x9, x9, engine_used@PAGEOFF                   // used address
+  ldr   x10, [x9]                                     // used length
+  cmp   x10, #21                                      // check the length
+  b.ne  .Engine_Test_Start_Failed                     // branch on mismatch
 
 .Engine_Test_Start_Error:
   mov   x21, #13                                       ; failure stage
@@ -192,7 +208,7 @@ _Engine_Test_Start:
 .section __DATA,__data                                // data section
 
 line_program:
-  .ascii "a = 2\nb = a + 3\norg 0x40\nlabel2:\ndb b\n" // multi-line program
+.ascii "a = 2\nb = a + 3\norg 0x40\nlabel2:\ndb b\ndw 0x1234\ndd 0x56789ABC\nrb 3\n" // multi-line program
 name_a:
   .ascii "a"                                          // a symbol name
 name_b:

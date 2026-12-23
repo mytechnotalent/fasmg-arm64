@@ -171,6 +171,42 @@ _Engine_Assemble_Line:
   mov   x2, #2                                        // name length
   bl    _Memory_Compare                               // compare the names
   cbz   x0, .Engine_Assemble_Line_Emit_Qword          // branch if it matches
+  mov   x0, x21                                       // name address
+  adrp  x1, dir_dw@PAGE                               // directive page
+  add   x1, x1, dir_dw@PAGEOFF                        // directive address
+  mov   x2, #2                                        // name length
+  bl    _Memory_Compare                               // compare the names
+  cbz   x0, .Engine_Assemble_Line_Emit_Word           // branch if it matches
+  mov   x0, x21                                       // name address
+  adrp  x1, dir_dd@PAGE                               // directive page
+  add   x1, x1, dir_dd@PAGEOFF                        // directive address
+  mov   x2, #2                                        // name length
+  bl    _Memory_Compare                               // compare the names
+  cbz   x0, .Engine_Assemble_Line_Emit_Dword          // branch if it matches
+  mov   x0, x21                                       // name address
+  adrp  x1, dir_rb@PAGE                               // directive page
+  add   x1, x1, dir_rb@PAGEOFF                        // directive address
+  mov   x2, #2                                        // name length
+  bl    _Memory_Compare                               // compare the names
+  cbz   x0, .Engine_Assemble_Line_Reserve_Byte        // branch if it matches
+  mov   x0, x21                                       // name address
+  adrp  x1, dir_rw@PAGE                               // directive page
+  add   x1, x1, dir_rw@PAGEOFF                        // directive address
+  mov   x2, #2                                        // name length
+  bl    _Memory_Compare                               // compare the names
+  cbz   x0, .Engine_Assemble_Line_Reserve_Word        // branch if it matches
+  mov   x0, x21                                       // name address
+  adrp  x1, dir_rd@PAGE                               // directive page
+  add   x1, x1, dir_rd@PAGEOFF                        // directive address
+  mov   x2, #2                                        // name length
+  bl    _Memory_Compare                               // compare the names
+  cbz   x0, .Engine_Assemble_Line_Reserve_Dword       // branch if it matches
+  mov   x0, x21                                       // name address
+  adrp  x1, dir_rq@PAGE                               // directive page
+  add   x1, x1, dir_rq@PAGEOFF                        // directive address
+  mov   x2, #2                                        // name length
+  bl    _Memory_Compare                               // compare the names
+  cbz   x0, .Engine_Assemble_Line_Reserve_Qword       // branch if it matches
   b     .Engine_Assemble_Line_Error                   // unknown directive
 .Engine_Assemble_Line_Check_Org:
   cmp   x22, #3                                       // three-character directive?
@@ -211,6 +247,52 @@ _Engine_Assemble_Line:
   b.ne  .Engine_Assemble_Line_Error                   // branch if not
   add   x19, x19, #1                                  // skip the separator
   b     .Engine_Assemble_Line_Emit                    // emit the next value
+.Engine_Assemble_Line_Emit_Word:
+  mov   x23, #2                                       // element size
+  b     .Engine_Assemble_Line_Emit                    // emit the value
+.Engine_Assemble_Line_Emit_Dword:
+  mov   x23, #4                                       // element size
+  b     .Engine_Assemble_Line_Emit                    // emit the value
+.Engine_Assemble_Line_Reserve_Byte:
+  mov   x23, #1                                       // element size
+  b     .Engine_Assemble_Line_Reserve                 // reserve the space
+.Engine_Assemble_Line_Reserve_Word:
+  mov   x23, #2                                       // element size
+  b     .Engine_Assemble_Line_Reserve                 // reserve the space
+.Engine_Assemble_Line_Reserve_Dword:
+  mov   x23, #4                                       // element size
+  b     .Engine_Assemble_Line_Reserve                 // reserve the space
+.Engine_Assemble_Line_Reserve_Qword:
+  mov   x23, #8                                       // element size
+.Engine_Assemble_Line_Reserve:
+  mov   x0, x19                                       // expression text
+  sub   x1, x20, x19                                  // expression length
+  bl    _Expression_Evaluate                          // evaluate the element count
+  cbnz  x1, .Engine_Assemble_Line_Error               // branch on error
+  mul   x0, x0, x23                                   // bytes to reserve
+  adrp  x9, engine_used@PAGE                          // used page
+  add   x9, x9, engine_used@PAGEOFF                   // used address
+  ldr   x10, [x9]                                     // used length
+  add   x11, x10, x0                                  // new used length
+  adrp  x12, engine_capacity@PAGE                     // capacity page
+  add   x12, x12, engine_capacity@PAGEOFF             // capacity address
+  ldr   x13, [x12]                                    // capacity
+  cmp   x11, x13                                      // check the capacity
+  b.hi  .Engine_Assemble_Line_Error                   // branch on overflow
+  adrp  x12, engine_output@PAGE                       // output page
+  add   x12, x12, engine_output@PAGEOFF               // output address
+  ldr   x12, [x12]                                    // output buffer
+  add   x12, x12, x10                                 // destination
+  mov   x14, #0                                       // byte index
+.Engine_Assemble_Line_Reserve_Loop:
+  cmp   x14, x0                                       // check the size
+  bhs   .Engine_Assemble_Line_Reserve_Done            // branch when done
+  strb  wzr, [x12, x14]                               // clear the byte
+  add   x14, x14, #1                                  // advance the index
+  b     .Engine_Assemble_Line_Reserve_Loop            // clear the next byte
+.Engine_Assemble_Line_Reserve_Done:
+  str   x11, [x9]                                     // store the used length
+  b     .Engine_Assemble_Line_Success                 // done
 .Engine_Assemble_Line_Success:
   mov   x0, #0                                        // report success
   b     .Engine_Assemble_Line_Epilogue
@@ -290,6 +372,18 @@ dir_db:
   .ascii "db"                                         // byte data directive
 dir_dq:
   .ascii "dq"                                         // qword data directive
+dir_dw:
+  .ascii "dw"                                         // word data directive
+dir_dd:
+  .ascii "dd"                                         // dword data directive
+dir_rb:
+  .ascii "rb"                                         // byte reserve directive
+dir_rw:
+  .ascii "rw"                                         // word reserve directive
+dir_rd:
+  .ascii "rd"                                         // dword reserve directive
+dir_rq:
+  .ascii "rq"                                         // qword reserve directive
 dir_org:
   .ascii "org"                                        // address directive
 
