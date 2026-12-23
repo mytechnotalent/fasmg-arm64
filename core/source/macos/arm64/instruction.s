@@ -209,7 +209,37 @@ _Instruction_Assemble:
   b     .Instruction_Assemble_Mov_Immediate           // check the next character
 .Instruction_Assemble_Mov_Hash:
   cmp   w9, #'#'                                      // immediate marker?
+  b.eq  .Instruction_Assemble_Mov_Immediate_Value     // branch if immediate
+  cmp   w9, #'x'                                      // source register?
   b.ne  .Instruction_Assemble_Error                   // branch if not
+  add   x21, x21, #1                                  // skip the register prefix
+  mov   x25, #0                                       // source register number
+.Instruction_Assemble_Mov_Src_Digits:
+  cmp   x21, x22                                      // check the operands
+  b.hs  .Instruction_Assemble_Mov_Src_Done            // branch when done
+  ldrb  w9, [x21]                                     // load a digit
+  cmp   w9, #'0'                                      // digit range?
+  b.lo  .Instruction_Assemble_Mov_Src_Done            // branch if below
+  cmp   w9, #'9'                                      // digit range?
+  b.hi  .Instruction_Assemble_Mov_Src_Done            // branch if above
+  sub   w9, w9, #'0'                                  // digit value
+  mov   w10, #10                                      // decimal base
+  mul   w25, w25, w10                                 // shift the register number
+  add   w25, w25, w9                                  // include the digit
+  add   x21, x21, #1                                  // advance the cursor
+  b     .Instruction_Assemble_Mov_Src_Digits          // parse the next digit
+.Instruction_Assemble_Mov_Src_Done:
+  cmp   w25, #30                                      // check the register number
+  b.hi  .Instruction_Assemble_Error                   // branch if out of range
+  movz  x9, #0xAA00, lsl 16                           // orr encoding base
+  orr   x9, x9, #0x3E0                                // include xzr
+  lsl   x10, x25, #16                                 // place the source register
+  orr   x9, x9, x10                                   // include the source
+  orr   x0, x9, x24                                   // include the destination
+  mov   x1, #0                                        // report success
+  mov   x2, #INSTRUCTION_SIZE                         // instruction size
+  b     .Instruction_Assemble_Epilogue
+.Instruction_Assemble_Mov_Immediate_Value:
   add   x0, x21, #1                                   // immediate text
   sub   x1, x22, x0                                   // immediate length
   bl    _Expression_Evaluate                          // evaluate the immediate
