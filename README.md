@@ -19,6 +19,8 @@ to 64-bit AArch64 and tested; the assembler engine itself is next.
 | Allocator (`core/source/macos/arm64/malloc.inc`) | ported, tested |
 | String map (`core/source/macos/arm64/map.inc`) | ported, tested |
 | Symbol tables (`core/source/macos/arm64/tables.inc`) | ported (syntax-checked) |
+| Engine types (`core/source/macos/arm64/types.inc`) | ported |
+| Engine variables (`core/source/macos/arm64/variables.inc`) | ported (syntax-checked) |
 | fasmg engine core (`core/source/*.inc`) | not yet ported |
 | `fasmg.asm` entry point | not yet ported |
 
@@ -60,6 +62,8 @@ core/source/macos/arm64/   ARM64 host port
   malloc.inc              allocator
   map.inc                 string map
   tables.inc              native symbol tables
+  types.inc               shared engine types
+  variables.inc           engine state variables
   PORTING.md              decisions and findings
 core/tests/arm64/         ARM64 regression tests
 core/examples/arm64/      ARM64 examples
