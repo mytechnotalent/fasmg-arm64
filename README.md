@@ -68,6 +68,12 @@ core/tests/arm64/system_test
 
 Expected: `hello arm64 system layer` and the `HOME` value, exit status 0.
 
+The native AArch64 test suite is run with:
+
+```sh
+core/tests/arm64/run_tests.sh
+```
+
 ## Layout
 
 ```
