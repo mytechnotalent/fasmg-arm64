@@ -184,6 +184,8 @@ expression_parse_unary:
   b.eq  .expression_parse_unary_Negate                // branch if it is
   cmp   w9, #'+'                                      // unary plus?
   b.eq  .expression_parse_unary_Plus                  // branch if it is
+  cmp   w9, #'$'                                      // current address?
+  b.eq  .expression_parse_unary_Address               // branch if it is
   cmp   w9, #'('                                      // subexpression?
   b.eq  .expression_parse_unary_Subexpression         // branch if it is
   cmp   w9, #'0'                                      // possible digit?
@@ -192,6 +194,13 @@ expression_parse_unary:
   b.hi  .expression_parse_unary_Symbol                // branch if not a digit
   bl    expression_parse_number                       // parse the number
   b     .expression_parse_unary_Epilogue
+.expression_parse_unary_Address:
+  add   x19, x19, #1                                  // skip the dollar sign
+  adrp  x9, engine_address@PAGE                       // address page
+  add   x9, x9, engine_address@PAGEOFF                // address variable
+  ldr   x0, [x9]                                      // load the current address
+  mov   x1, #0                                        // report success
+  b     .expression_parse_unary_Epilogue              // return the address
 .expression_parse_unary_Symbol:
   bl    expression_parse_symbol                       // parse the symbol
   b     .expression_parse_unary_Epilogue

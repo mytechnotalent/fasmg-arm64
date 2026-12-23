@@ -50,6 +50,7 @@ run map_test _Map_Test_Start
 run symbol_test _Symbol_Test_Start
 run expression_test _Expression_Test_Start
 run engine_test _Engine_Test_Start
+run address_test _Address_Test_Start
 run reader_test _Reader_Test_Start
 run reader_cache_test _Reader_Test_Start
 
