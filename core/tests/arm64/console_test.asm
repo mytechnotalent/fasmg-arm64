@@ -38,6 +38,10 @@ NAME_NUMERIC = 2                                      ; numeric name
 NAME_ABSTRACT = 3                                     ; abstract name
 NAMESPACE_CALM = 10h                                  ; CALM namespace
 NAMESPACE_LOCAL = 20h                                 ; local namespace
+SOURCE_FILE = 0                                       ; file source type
+SOURCE_MEMORY = 1                                     ; memory source type
+SOURCE_MACRO = 2                                      ; macro source type
+SOURCE_CALM = 3                                       ; CALM source type
 
 segment '__TEXT' readable executable notwritable      ; executable segment
 
@@ -55,6 +59,9 @@ include '../../source/macos/arm64/console.inc'        ; console display under te
 ; @retval  None
 reserve_workspace:
   ret                                                 ; the test buffer is large enough
+
+show_preprocessed_line:
+  ret                                                 ; not exercised by this test
 
 ; @brief   Reports a fatal allocation error.
 ;
@@ -123,6 +130,16 @@ start:
   str   x10, [x19, Error.symbol]                      ; store the text
   mov   x0, x19                                       ; error record
   bl    show_error_message                            ; display the message
+.start_Line_Content:
+  adr   x19, line_entry                               ; source entry
+  mov   w10, #SOURCE_MEMORY                           ; memory source
+  strb  w10, [x19, SourceEntry.type]                  ; store the type
+  adr   x10, line_stream                              ; token stream
+  str   x10, [x19, SourceEntry.text]                  ; store the text
+  str   xzr, [x19, SourceEntry.line_offset]           ; no line offset
+  str   xzr, [x19, SourceEntry.number_of_attached_lines] ; no attached lines
+  mov   x0, x19                                       ; source entry
+  bl    show_line_content                             ; display the line
 .start_Exit:
   mov   x0, #0                                        ; success status
   call_import libc.exit                               ; exit the process
@@ -148,7 +165,17 @@ root_child SymbolTree_Root                            ; child symbol tree root
 foliage_child SymbolTree_Foliage                      ; child symbol foliage
 leaf SymbolTree_Leaf                                  ; symbol leaf
 message_error rb 64                                   ; error record buffer
+line_stream db 'a','b',1Ah                            ; token stream: basic chars
+            dd 2                                      ; name length
+            db 'x','y'                                ; name text
+            dd 0,0,0                                  ; name hashes
+            db 22h                                    ; string token
+            dd 3                                      ; string length
+            db "q'z"                                  ; string content
+            db 0Ah,0                                  ; end of line
+line_entry SourceEntry                                ; source entry for the line
 identifier_workspace Workspace                        ; identifier workspace
+number_of_lines dq ?                                  ; attached line count
 workspace_buffer rb 400h                              ; workspace buffer
 files dq ?                                            ; file table pointer
 files_count dq ?                                      ; file table entry count

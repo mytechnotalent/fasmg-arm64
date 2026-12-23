@@ -204,3 +204,147 @@ show_symbol_name:
   ldp   x29, x30, [sp]                                ; restore frame pointer and link register
   add   sp, sp, #64                                   ; release the stack frame
   ret                                                 ; return to caller
+
+; @brief   Displays the text of a source entry.
+;
+; @param   x0  SourceEntry
+; @retval  None
+show_line_content:
+.show_line_content_Prologue:
+  sub   sp, sp, #48                                   ; reserve the stack frame
+  stp   x29, x30, [sp]                                ; save frame pointer and link register
+  mov   x29, sp                                       ; set frame pointer
+  stp   x19, x20, [sp, #16]                           ; save callee-saved registers
+  stp   x21, x22, [sp, #32]                           ; save callee-saved registers
+  mov   x19, x0                                       ; keep the source entry
+  ldrb  w10, [x19, SourceEntry.type]                  ; load the entry type
+  cmp   w10, #SOURCE_MACRO                            ; is it a macro source?
+  beq   .show_line_content_From_Macro                 ; branch if it is
+  ldr   x20, [x19, SourceEntry.text]                  ; load the token stream
+  ldr   x10, [x19, SourceEntry.line_offset]           ; load the line offset
+  add   x20, x20, x10                                 ; apply the line offset
+  ldr   x10, [x19, SourceEntry.number_of_attached_lines] ; load the attached lines
+  add   x10, x10, #1                                  ; include the current line
+  adr   x9, number_of_lines                           ; line count address
+  str   x10, [x9]                                     ; store the line count
+.show_line_content_Token:
+  ldrb  w10, [x20]                                    ; load the token type
+  cbz   w10, .show_line_content_Shown                 ; branch at the end
+  cmp   w10, #0Ah                                     ; end of line?
+  beq   .show_line_content_Shown                      ; branch if it is
+  cmp   w10, #1Ah                                     ; name token?
+  beq   .show_line_content_Name_Token                 ; branch if it is
+  cmp   w10, #22h                                     ; string token?
+  beq   .show_line_content_String_Token               ; branch if it is
+  cmp   w10, #27h                                     ; quoted string token?
+  beq   .show_line_content_String_Token               ; branch if it is
+  cmp   w10, #5Ch                                     ; line continuation?
+  bne   .show_line_content_Basic_Token                ; branch if not
+  ldrb  w11, [x20, #1]                                ; load the next character
+  cmp   w11, #0Ah                                     ; is it a line feed?
+  bne   .show_line_content_Basic_Token                ; branch if not
+  adr   x9, number_of_lines                           ; line count address
+  ldr   x10, [x9]                                     ; load the line count
+  sub   x10, x10, #1                                  ; count the attached line
+  str   x10, [x9]                                     ; store the line count
+  cbnz  x10, .show_line_content_Attached_Line         ; branch if more lines remain
+.show_line_content_Basic_Token:
+  mov   x0, x20                                       ; token address
+  mov   x1, #1                                        ; token length
+  bl    display_error_string                          ; write the token
+  add   x20, x20, #1                                  ; advance the cursor
+  b     .show_line_content_Token                      ; process the next token
+.show_line_content_Name_Token:
+  add   x20, x20, #5                                  ; skip the token header
+  sub   x9, x20, #4                                   ; length field address
+  ldr   w1, [x9]                                      ; load the name length
+  mov   x0, x20                                       ; name address
+  bl    display_error_string                          ; write the name
+  sub   x9, x20, #4                                   ; length field address
+  ldr   w10, [x9]                                     ; load the name length
+  add   x20, x20, x10                                 ; skip the name
+  add   x20, x20, #12                                 ; skip the hash block
+  b     .show_line_content_Token                      ; process the next token
+.show_line_content_String_Token:
+  mov   x21, x20                                      ; keep the token start
+  add   x0, x20, #1                                   ; length field address
+  bl    show_string_token_content                     ; write the string
+  add   x20, x21, #1                                  ; length field address
+  ldr   w10, [x20]                                    ; load the string length
+  add   x20, x20, #4                                  ; skip the length
+  add   x20, x20, x10                                 ; skip the content
+  b     .show_line_content_Token                      ; process the next token
+.show_line_content_Attached_Line:
+  mov   x0, x20                                       ; continuation address
+  mov   x1, #1                                        ; continuation length
+  bl    display_error_string                          ; write the continuation
+  add   x21, x20, #2                                  ; next line address
+  adr   x0, _line_segment_prefix                      ; line segment prefix
+  mov   x1, #0                                        ; ASCIIZ length
+  bl    display_error_string                          ; write the prefix
+  mov   x20, x21                                      ; advance the cursor
+  b     .show_line_content_Token                      ; process the next token
+.show_line_content_From_Macro:
+  ldr   x10, [x19, SourceEntry.text]                  ; load the value definition
+  ldr   x0, [x10, ValueDefinition.value]              ; load the preprocessed tokens
+  ldr   x1, [x10, ValueDefinition.value_length]       ; load the token length
+  ldr   x11, [x19, SourceEntry.line_offset]           ; load the line offset
+  add   x0, x0, x11                                   ; apply the line offset
+  sub   x1, x1, x11                                   ; remaining length
+  cmp   x1, #0                                        ; check the remaining length
+  bls   .show_line_content_Shown                      ; branch if there is none
+  bl    show_preprocessed_line                        ; write the preprocessed line
+.show_line_content_Shown:
+  ldp   x21, x22, [sp, #32]                           ; restore callee-saved registers
+  ldp   x19, x20, [sp, #16]                           ; restore callee-saved registers
+  ldp   x29, x30, [sp]                                ; restore frame pointer and link register
+  add   sp, sp, #48                                   ; release the stack frame
+  ret                                                 ; return to caller
+
+; @brief   Displays the contents of a string token.
+;
+; @param   x0  length field address
+; @retval  None
+show_string_token_content:
+.show_string_token_content_Prologue:
+  sub   sp, sp, #48                                   ; reserve the stack frame
+  stp   x29, x30, [sp]                                ; save frame pointer and link register
+  mov   x29, sp                                       ; set frame pointer
+  stp   x19, x20, [sp, #16]                           ; save callee-saved registers
+  stp   x21, x22, [sp, #32]                           ; save callee-saved registers
+  mov   x19, x0                                       ; keep the length field address
+  ldr   w21, [x19]                                    ; load the content length
+  add   x20, x19, #4                                  ; content address
+.show_string_token_content_Segment:
+  adr   x0, _single_quote                             ; opening quote
+  mov   x1, #1                                        ; quote length
+  bl    display_error_string                          ; write the quote
+  cbz   x21, .show_string_token_content_End           ; branch when no content remains
+  mov   x22, x21                                      ; keep the segment length
+.show_string_token_content_Scan:
+  cbz   x21, .show_string_token_content_Scanned       ; branch when the segment ends
+  ldrb  w10, [x20]                                    ; load a character
+  add   x20, x20, #1                                  ; advance the cursor
+  sub   x21, x21, #1                                  ; count the character
+  cmp   w10, #27h                                     ; is it a quote?
+  bne   .show_string_token_content_Scan               ; branch if not
+.show_string_token_content_Scanned:
+  sub   x22, x22, x21                                 ; length up to the quote
+  sub   x0, x20, x22                                  ; segment start
+  mov   x1, x22                                       ; segment length
+  bl    display_error_string                          ; write the segment
+  cbnz  x21, .show_string_token_content_Segment       ; branch if content remains
+.show_string_token_content_End:
+  sub   x9, x19, #1                                   ; token type address
+  ldrb  w10, [x9]                                     ; load the token type
+  cmp   w10, #27h                                     ; is it a quoted string?
+  beq   .show_string_token_content_Shown              ; branch if it is
+  adr   x0, _single_quote                             ; closing quote
+  mov   x1, #1                                        ; quote length
+  bl    display_error_string                          ; write the quote
+.show_string_token_content_Shown:
+  ldp   x21, x22, [sp, #32]                           ; restore callee-saved registers
+  ldp   x19, x20, [sp, #16]                           ; restore callee-saved registers
+  ldp   x29, x30, [sp]                                ; restore frame pointer and link register
+  add   sp, sp, #48                                   ; release the stack frame
+  ret                                                 ; return to caller
