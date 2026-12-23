@@ -59,7 +59,7 @@ _Instruction_Assemble:
 .Instruction_Assemble_Fixed_Loop:
   mov   x10, #FIXED_COUNT                             // table entry count
   cmp   x9, x10                                       // check the index
-  b.hs  .Instruction_Assemble_Service                 // branch when done
+  b.hs  .Instruction_Assemble_Branch                  // branch when done
   mov   x10, #FIXED_ENTRY_SIZE                        // entry size
   mul   x10, x9, x10                                  // entry offset
   add   x11, x24, x10                                 // entry address
@@ -78,6 +78,54 @@ _Instruction_Assemble:
 .Instruction_Assemble_Fixed_Next:
   add   x9, x9, #1                                    // next table entry
   b     .Instruction_Assemble_Fixed_Loop              // check the next entry
+.Instruction_Assemble_Branch:
+  cmp   x20, #1                                       // "b" has one character?
+  b.ne  .Instruction_Assemble_Branch_Bl               // branch if not
+  ldrb  w9, [x19]                                     // load the mnemonic
+  cmp   w9, #'b'                                      // b mnemonic?
+  b.ne  .Instruction_Assemble_Service                 // branch if not
+  mov   w24, #0x14                                    // b opcode (high byte)
+  b     .Instruction_Assemble_Branch_Operand          // parse the operand
+.Instruction_Assemble_Branch_Bl:
+  cmp   x20, #2                                       // "bl" has two characters?
+  b.ne  .Instruction_Assemble_Service                 // branch if not
+  ldrb  w9, [x19]                                     // load the first character
+  cmp   w9, #'b'                                      // starts with b?
+  b.ne  .Instruction_Assemble_Service                 // branch if not
+  ldrb  w9, [x19, #1]                                 // load the second character
+  cmp   w9, #'l'                                      // ends with l?
+  b.ne  .Instruction_Assemble_Service                 // branch if not
+  mov   w24, #0x94                                    // bl opcode (high byte)
+.Instruction_Assemble_Branch_Operand:
+  cmp   x21, x22                                      // check the operands
+  b.hs  .Instruction_Assemble_Error                   // branch if empty
+.Instruction_Assemble_Branch_Skip:
+  ldrb  w9, [x21]                                     // load the character
+  cmp   w9, #' '                                      // leading space?
+  b.ne  .Instruction_Assemble_Branch_Expr             // branch if not
+  add   x21, x21, #1                                  // skip the space
+  b     .Instruction_Assemble_Branch_Operand          // check the next character
+.Instruction_Assemble_Branch_Expr:
+  mov   x0, x21                                       // expression start
+  sub   x1, x22, x21                                  // expression length
+  bl    _Expression_Evaluate                          // evaluate the target
+  cbnz  x1, .Instruction_Assemble_Error               // branch on error
+  sub   x0, x0, x23                                   // compute the offset
+  asr   x0, x0, #2                                    // convert to words
+  mov   x9, #0x2000000                                // 26-bit range
+  neg   x10, x9                                       // negative range
+  cmp   x0, x10                                       // check the lower bound
+  b.lt  .Instruction_Assemble_Error                   // branch if out of range
+  cmp   x0, x9                                        // check the upper bound
+  b.ge  .Instruction_Assemble_Error                   // branch if out of range
+  lsl   w0, w0, #6                                    // mask the immediate
+  lsr   w0, w0, #6                                    // keep lower 26 bits
+  lsl   w9, w24, #24                                  // place the opcode
+  orr   w0, w0, w9                                    // encode the instruction
+  mov   x1, #0                                        // report success
+  mov   x2, #INSTRUCTION_SIZE                         // instruction size
+  b     .Instruction_Assemble_Epilogue
+
 .Instruction_Assemble_Service:
   cmp   x20, #3                                       // "svc" has three characters
   b.ne  .Instruction_Assemble_Error                   // branch if not
@@ -212,6 +260,10 @@ mnemonic_sev:
   .ascii "sev"                                        // sev mnemonic
 mnemonic_mov:
   .ascii "mov"                                        // mov mnemonic
+mnemonic_b:
+  .ascii "b"                                          // b mnemonic
+mnemonic_bl:
+  .ascii "bl"                                         // bl mnemonic
 mnemonic_svc:
   .ascii "svc"                                        // svc mnemonic
 
