@@ -266,6 +266,35 @@ _Engine_Assemble_Line:
 .Engine_Assemble_Line_Emit_Qword:
   mov   x23, #8                                       // element size
 .Engine_Assemble_Line_Emit:
+  cmp   x23, #1                                       // byte data?
+  b.ne  .Engine_Assemble_Line_Emit_Value              // branch if not
+  ldrb  w9, [x19]                                     // load the character
+  cmp   w9, #'"'                                      // string literal?
+  b.ne  .Engine_Assemble_Line_Emit_Value              // branch if not
+  add   x19, x19, #1                                  // skip the quote
+.Engine_Assemble_Line_Emit_String:
+  cmp   x19, x20                                      // check for the end
+  bhs   .Engine_Assemble_Line_Error                   // branch if unterminated
+  ldrb  w9, [x19]                                     // load a character
+  add   x19, x19, #1                                  // advance the cursor
+  cmp   w9, #'"'                                      // closing quote?
+  beq   .Engine_Assemble_Line_Emit_String_Done        // branch if it is
+  mov   x0, x9                                        // character value
+  mov   x23, #1                                       // element size
+  bl    engine_emit                                   // emit the character
+  cbnz  x0, .Engine_Assemble_Line_Error               // branch on error
+  b     .Engine_Assemble_Line_Emit_String             // emit the next character
+.Engine_Assemble_Line_Emit_String_Done:
+  bl    engine_skip_spaces                            // skip spaces
+  cmp   x19, x20                                      // check for the end
+  bhs   .Engine_Assemble_Line_Success                 // branch when done
+  ldrb  w9, [x19]                                     // load the character
+  cmp   w9, #','                                      // separator?
+  b.ne  .Engine_Assemble_Line_Error                   // branch if not
+  add   x19, x19, #1                                  // skip the separator
+  b     .Engine_Assemble_Line_Emit                    // emit the next value
+.Engine_Assemble_Line_Emit_Value:
+
   mov   x0, x19                                       // expression text
   sub   x1, x20, x19                                  // expression length
   bl    _Expression_Evaluate_Prefix                   // evaluate one value
