@@ -30,6 +30,7 @@ to 64-bit AArch64 and tested; the assembler engine itself is next.
 | Darwin runtime wrappers (`core/source/macos/arm64/runtime.s`) | native, tested, no macros |
 | String/memory primitives (`core/source/macos/arm64/string.s`) | native, tested, no macros |
 | Memory allocator (`core/source/macos/arm64/memory.s`) | native, tested, no macros |
+| String map (`core/source/macos/arm64/map.s`) | native, tested, no macros |
 | fasmg engine core (`core/source/*.inc`) | not yet ported |
 | `fasmg.asm` entry point | not yet ported |
 
