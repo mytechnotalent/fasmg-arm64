@@ -111,7 +111,7 @@ start:
   bne   .start_Failed                                 ; branch on mismatch
 .start_Success:
   mov   x0, #0                                        ; success status
-  b     .start_Exit
+  b     .start_Exit                                   ; exit the process
 .start_Failed:
   mov   x0, #1                                        ; failure status
 .start_Exit:
