@@ -21,7 +21,7 @@
  * Initialize the .text section.
  * The .text section contains executable code.
  */
-.section __TEXT,__text,regular,pure_instructions       // code section
+.section __TEXT,__text,regular,pure_instructions      // code section
 .p2align 2                                            // align to 4-byte boundary
 
 /**
@@ -37,14 +37,14 @@
 _Hello_Start:
 .Hello_Start_Load_Message:
   adrp  x1, message@PAGE                              // load the message page
-  add   x1, x1, message@PAGEOFF                        // add the page offset
+  add   x1, x1, message@PAGEOFF                       // add the page offset
 .Hello_Start_Measure_Message:
   mov   x2, #0                                        // clear the message length
 .Hello_Start_Measure_Loop:
-  ldrb  w3, [x1, x2]                                   // load a message character
-  cbz   w3, .Hello_Start_Write_Message                 // stop at the terminator
+  ldrb  w3, [x1, x2]                                  // load a message character
+  cbz   w3, .Hello_Start_Write_Message                // stop at the terminator
   add   x2, x2, #1                                    // count the character
-  b     .Hello_Start_Measure_Loop                      // measure the next character
+  b     .Hello_Start_Measure_Loop                     // measure the next character
 .Hello_Start_Write_Message:
   mov   x0, #STD_OUTPUT                               // standard output
   mov   x16, #SYS_WRITE                               // write syscall
@@ -58,10 +58,10 @@ _Hello_Start:
  * Test data and constants.
  * The read-only section is used for constants and static data.
  */
-.section __TEXT,__cstring,cstring_literals             // read-only data section
+.section __TEXT,__cstring,cstring_literals            // read-only data section
 
 message:
-  .asciz "hello from native arm64 macos\n"             // message text
+  .asciz "hello from native arm64 macos\n"            // message text
 
 /**
  * Initialized global data.

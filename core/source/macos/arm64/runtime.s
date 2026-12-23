@@ -25,7 +25,7 @@
  * Initialize the .text section.
  * The .text section contains executable code.
  */
-.section __TEXT,__text,regular,pure_instructions       // code section
+.section __TEXT,__text,regular,pure_instructions      // code section
 .p2align 2                                            // align to 4-byte boundary
 
 /**
