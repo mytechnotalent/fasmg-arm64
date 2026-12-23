@@ -32,6 +32,7 @@ to 64-bit AArch64 and tested; the assembler engine itself is next.
 | Memory allocator (`core/source/macos/arm64/memory.s`) | native, tested, no macros |
 | String map (`core/source/macos/arm64/map.s`) | native, tested, no macros |
 | Source tokenizer (`core/source/macos/arm64/reader.s`) | native, tested, no macros |
+| Source/file caches (`core/source/macos/arm64/reader.s`) | native, tested, no macros |
 | fasmg engine core (`core/source/*.inc`) | not yet ported |
 | `fasmg.asm` entry point | not yet ported |
 

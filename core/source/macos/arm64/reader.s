@@ -273,3 +273,401 @@ tokenizer_end_offset:
   .zero 8                                             // token buffer end offset
 tokenizer_last_token:
   .zero 8                                             // last emitted token
+
+/**
+ * @brief   Initializes the reader caches.
+ *
+ * @param   None
+ * @retval  x0  zero on success
+ */
+.section __TEXT,__text,regular,pure_instructions      // code section
+.p2align 2                                            // align to 4-byte boundary
+.global _Reader_Initialize                            // export the routine
+_Reader_Initialize:
+.Reader_Initialize_Prologue:
+  stp   x29, x30, [sp, #-32]!                         // save frame pointer and link register
+  mov   x29, sp                                       // set frame pointer
+  stp   x19, x20, [sp, #16]                           // save callee-saved registers
+.Reader_Initialize_Characters:
+  adrp  x0, reader_characters@PAGE                    // table page
+  add   x0, x0, reader_characters@PAGEOFF             // table address
+  mov   x1, #0                                        // table index
+.Reader_Initialize_Characters_Loop:
+  mov   w2, #0                                        // default class
+  cmp   x1, #0x20                                     // control range?
+  b.hi  .Reader_Initialize_Characters_Ordinary        // branch if not
+  mov   w2, #0x20                                     // control class
+  b     .Reader_Initialize_Characters_Store           // store the class
+.Reader_Initialize_Characters_Ordinary:
+  cmp   x1, #'A'                                      // uppercase letter?
+  b.lo  .Reader_Initialize_Characters_Lower           // branch if not
+  cmp   x1, #'Z'                                      // uppercase letter?
+  b.hi  .Reader_Initialize_Characters_Lower           // branch if not
+  add   w2, w1, #0x20                                 // fold to lowercase
+  b     .Reader_Initialize_Characters_Store           // store the class
+.Reader_Initialize_Characters_Lower:
+  cmp   x1, #'a'                                      // lowercase letter?
+  b.lo  .Reader_Initialize_Characters_Digit           // branch if not
+  cmp   x1, #'z'                                      // lowercase letter?
+  b.hi  .Reader_Initialize_Characters_Digit           // branch if not
+  mov   w2, w1                                        // name character
+  b     .Reader_Initialize_Characters_Store           // store the class
+.Reader_Initialize_Characters_Digit:
+  cmp   x1, #'0'                                      // digit?
+  b.lo  .Reader_Initialize_Characters_Underscore      // branch if not
+  cmp   x1, #'9'                                      // digit?
+  b.hi  .Reader_Initialize_Characters_Underscore      // branch if not
+  mov   w2, w1                                        // name character
+  b     .Reader_Initialize_Characters_Store           // store the class
+.Reader_Initialize_Characters_Underscore:
+  cmp   x1, #'_'                                      // underscore?
+  b.ne  .Reader_Initialize_Characters_Store           // branch if not
+  mov   w2, w1                                        // name character
+.Reader_Initialize_Characters_Store:
+  strb  w2, [x0, x1]                                  // store the class
+  add   x1, x1, #1                                    // advance the index
+  cmp   x1, #0x100                                    // check the table size
+  b.lo  .Reader_Initialize_Characters_Loop            // fill the next entry
+
+.Reader_Initialize_File_Source:
+  mov   x0, #8                                        // eight hash bits
+  bl    _Map_Create                                   // create the map
+  adrp  x9, reader_file_source_cache@PAGE             // cache page
+  add   x9, x9, reader_file_source_cache@PAGEOFF      // cache address
+  str   x0, [x9]                                      // store the map
+.Reader_Initialize_Memory_Source:
+  mov   x0, #8                                        // eight hash bits
+  bl    _Map_Create                                   // create the map
+  adrp  x9, reader_memory_source_cache@PAGE           // cache page
+  add   x9, x9, reader_memory_source_cache@PAGEOFF    // cache address
+  str   x0, [x9]                                      // store the map
+.Reader_Initialize_File_Data:
+  mov   x0, #8                                        // eight hash bits
+  bl    _Map_Create                                   // create the map
+  adrp  x9, reader_file_data_cache@PAGE               // cache page
+  add   x9, x9, reader_file_data_cache@PAGEOFF        // cache address
+  str   x0, [x9]                                      // store the map
+.Reader_Initialize_Done:
+  mov   x0, #0                                        // report success
+  ldp   x19, x20, [sp, #16]                           // restore callee-saved registers
+  ldp   x29, x30, [sp], #32                           // restore frame pointer and link register
+  ret                                                 // return to caller
+
+/**
+ * @brief   Reads and tokenizes a source file.
+ *
+ * @param   x0  source path
+ * @retval  x0  token stream, or zero when the file was not found
+ * @retval  x1  persistent source path
+ */
+.global _Reader_Read_Source                           // export the routine
+_Reader_Read_Source:
+.Reader_Read_Source_Prologue:
+  stp   x29, x30, [sp, #-64]!                         // save frame pointer and link register
+  mov   x29, sp                                       // set frame pointer
+  stp   x19, x20, [sp, #16]                           // save callee-saved registers
+  stp   x21, x22, [sp, #32]                           // save callee-saved registers
+  stp   x23, x24, [sp, #48]                           // save callee-saved registers
+  mov   x19, x0                                       // keep the source path
+.Reader_Read_Source_Cache:
+  adrp  x9, reader_file_source_cache@PAGE             // cache page
+  add   x9, x9, reader_file_source_cache@PAGEOFF      // cache address
+  ldr   x0, [x9]                                      // source cache map
+  mov   x1, x19                                       // source path
+  mov   x2, #0                                        // ASCIIZ length
+  bl    _Map_Find                                     // look the path up
+  cbz   x2, .Reader_Read_Source_Cached                // branch if found
+  b     .Reader_Read_Source_File                      // otherwise read the file
+.Reader_Read_Source_Cached:
+  mvn   x9, xzr                                       // failure sentinel
+  cmp   x0, x9                                        // check the cached value
+  b.eq  .Reader_Read_Source_Error_Cached              // branch if the file was bad
+  b     .Reader_Read_Source_Epilogue                  // return the cached stream
+.Reader_Read_Source_File:
+  mov   x0, x19                                       // source path
+  mov   x1, #0                                        // read-only
+  mov   x2, #0                                        // no mode
+  bl    _Runtime_Open                                 // open the file
+  mvn   x9, xzr                                       // failure sentinel
+  cmp   x0, x9                                        // check the descriptor
+  b.eq  .Reader_Read_Source_Not_Found                 // branch if the file is missing
+  mov   x20, x0                                       // keep the descriptor
+.Reader_Read_Source_Measure:
+  mov   x0, x20                                       // file descriptor
+  mov   x1, #0                                        // offset
+  mov   x2, #2                                        // whence: end of file
+  bl    _Runtime_Lseek                                // measure the file
+  mvn   x9, xzr                                       // failure sentinel
+  cmp   x0, x9                                        // check the result
+  b.eq  .Reader_Read_Source_Read_Error                // branch on error
+  mov   x21, x0                                       // keep the file size
+  mov   x0, x20                                       // file descriptor
+  mov   x1, #0                                        // offset
+  mov   x2, #0                                        // whence: start of file
+  bl    _Runtime_Lseek                                // rewind the file
+  mvn   x9, xzr                                       // failure sentinel
+  cmp   x0, x9                                        // check the result
+  b.eq  .Reader_Read_Source_Read_Error                // branch on error
+.Reader_Read_Source_Text:
+  add   x22, x21, #1                                  // text length with terminator
+  b.cs  .Reader_Read_Source_Out_Of_Memory             // branch on overflow
+  mov   x0, x22                                       // requested size
+  bl    _Memory_Allocate                              // allocate the text buffer
+  cbz   x0, .Reader_Read_Source_Out_Of_Memory         // branch on error
+  mov   x23, x0                                       // keep the text buffer
+  sub   x9, x22, #1                                   // last byte offset
+  strb  wzr, [x23, x9]                                // terminate the text
+  mov   x0, x20                                       // file descriptor
+  mov   x1, x23                                       // text buffer
+  mov   x2, x21                                       // file size
+  bl    _Runtime_Read                                 // read the source
+  cmp   x0, x21                                       // check the byte count
+  b.ne  .Reader_Read_Source_Read_Error                // branch on error
+  mov   x0, x20                                       // file descriptor
+  bl    _Runtime_Close                                // close the file
+.Reader_Read_Source_Tokenize:
+  mov   x0, x23                                       // source text
+  mov   x1, x22                                       // text length
+  adrp  x2, reader_characters@PAGE                    // character table page
+  add   x2, x2, reader_characters@PAGEOFF             // character table
+  bl    _Tokenize_Source                              // tokenize the text
+  mov   x24, x0                                       // keep the token stream
+  mov   x0, x23                                       // source text
+  bl    _Memory_Release                               // release the text buffer
+  cbz   x24, .Reader_Read_Source_Out_Of_Memory        // branch on error
+.Reader_Read_Source_Store:
+  adrp  x9, reader_file_source_cache@PAGE             // cache page
+  add   x9, x9, reader_file_source_cache@PAGEOFF      // cache address
+  ldr   x0, [x9]                                      // source cache map
+  mov   x1, x19                                       // source path
+  mov   x2, #0                                        // ASCIIZ length
+  mov   x3, x24                                       // token stream
+  bl    _Map_Insert                                   // cache the stream
+  mov   x0, x24                                       // return the stream
+  b     .Reader_Read_Source_Epilogue                  // return the stream
+.Reader_Read_Source_Not_Found:
+  adrp  x9, reader_file_source_cache@PAGE             // cache page
+  add   x9, x9, reader_file_source_cache@PAGEOFF      // cache address
+  ldr   x0, [x9]                                      // source cache map
+  mov   x1, x19                                       // source path
+  mov   x2, #0                                        // ASCIIZ length
+  mov   x3, #0                                        // missing marker
+  bl    _Map_Insert                                   // remember the miss
+  mov   x0, #0                                        // report a missing file
+  b     .Reader_Read_Source_Epilogue                  // return the stream
+.Reader_Read_Source_Read_Error:
+  mvn   x3, xzr                                       // error marker
+  adrp  x9, reader_file_source_cache@PAGE             // cache page
+  add   x9, x9, reader_file_source_cache@PAGEOFF      // cache address
+  ldr   x0, [x9]                                      // source cache map
+  mov   x1, x19                                       // source path
+  mov   x2, #0                                        // ASCIIZ length
+  bl    _Map_Insert                                   // remember the error
+.Reader_Read_Source_Error_Cached:
+  mov   x0, #0                                        // report a read error
+  b     .Reader_Read_Source_Epilogue                  // return the stream
+.Reader_Read_Source_Out_Of_Memory:
+  mvn   x0, xzr                                       // report an allocation error
+.Reader_Read_Source_Epilogue:
+  ldp   x23, x24, [sp, #48]                           // restore callee-saved registers
+  ldp   x21, x22, [sp, #32]                           // restore callee-saved registers
+  ldp   x19, x20, [sp, #16]                           // restore callee-saved registers
+  ldp   x29, x30, [sp], #64                           // restore frame pointer and link register
+  ret                                                 // return to caller
+
+/**
+ * @brief   Tokenizes an in-memory source string.
+ *
+ * @param   x0  ASCIIZ source string
+ * @retval  x0  token stream
+ * @retval  x1  persistent source text
+ */
+.global _Reader_Use_Source                            // export the routine
+_Reader_Use_Source:
+.Reader_Use_Source_Prologue:
+  stp   x29, x30, [sp, #-48]!                         // save frame pointer and link register
+  mov   x29, sp                                       // set frame pointer
+  stp   x19, x20, [sp, #16]                           // save callee-saved registers
+  stp   x21, x22, [sp, #32]                           // save callee-saved registers
+  mov   x19, x0                                       // keep the source text
+.Reader_Use_Source_Measure:
+  mov   x20, #0                                       // text length
+.Reader_Use_Source_Measure_Loop:
+  ldrb  w1, [x19, x20]                                // load a character
+  add   x20, x20, #1                                  // count the character
+  cbnz  w1, .Reader_Use_Source_Measure_Loop           // loop until the terminator
+.Reader_Use_Source_Cache:
+  adrp  x9, reader_memory_source_cache@PAGE           // cache page
+  add   x9, x9, reader_memory_source_cache@PAGEOFF    // cache address
+  ldr   x0, [x9]                                      // memory cache map
+  mov   x1, x19                                       // source text
+  mov   x2, x20                                       // text length
+  bl    _Map_Find                                     // look the text up
+  cbz   x2, .Reader_Use_Source_Epilogue               // branch if found
+.Reader_Use_Source_Tokenize:
+  mov   x0, x19                                       // source text
+  mov   x1, x20                                       // text length
+  adrp  x2, reader_characters@PAGE                    // character table page
+  add   x2, x2, reader_characters@PAGEOFF             // character table
+  bl    _Tokenize_Source                              // tokenize the text
+  cbz   x0, .Reader_Use_Source_Failed                 // branch on error
+  mov   x21, x0                                       // keep the token stream
+.Reader_Use_Source_Store:
+  adrp  x9, reader_memory_source_cache@PAGE           // cache page
+  add   x9, x9, reader_memory_source_cache@PAGEOFF    // cache address
+  ldr   x0, [x9]                                      // memory cache map
+  mov   x1, x19                                       // source text
+  mov   x2, x20                                       // text length
+  mov   x3, x21                                       // token stream
+  bl    _Map_Insert                                   // cache the stream
+  mov   x0, x21                                       // return the stream
+  b     .Reader_Use_Source_Epilogue                   // return the stream
+.Reader_Use_Source_Failed:
+  mov   x0, #0                                        // report an error
+.Reader_Use_Source_Epilogue:
+  ldp   x21, x22, [sp, #32]                           // restore callee-saved registers
+  ldp   x19, x20, [sp, #16]                           // restore callee-saved registers
+  ldp   x29, x30, [sp], #48                           // restore frame pointer and link register
+  ret                                                 // return to caller
+
+/**
+ * @brief   Obtains the metadata of a file.
+ *
+ * @param   x0  file path
+ * @retval  x0  file length record, or zero when not found
+ * @retval  x1  persistent file path
+ */
+.global _Reader_Get_File_Data                         // export the routine
+_Reader_Get_File_Data:
+.Reader_Get_File_Data_Prologue:
+  stp   x29, x30, [sp, #-48]!                         // save frame pointer and link register
+  mov   x29, sp                                       // set frame pointer
+  stp   x19, x20, [sp, #16]                           // save callee-saved registers
+  stp   x21, x22, [sp, #32]                           // save callee-saved registers
+  mov   x19, x0                                       // keep the file path
+.Reader_Get_File_Data_Cache:
+  adrp  x9, reader_file_data_cache@PAGE               // cache page
+  add   x9, x9, reader_file_data_cache@PAGEOFF        // cache address
+  ldr   x0, [x9]                                      // data cache map
+  mov   x1, x19                                       // file path
+  mov   x2, #0                                        // ASCIIZ length
+  bl    _Map_Find                                     // look the path up
+  cbz   x2, .Reader_Get_File_Data_Epilogue            // branch if found
+.Reader_Get_File_Data_Open:
+  mov   x0, x19                                       // file path
+  mov   x1, #0                                        // read-only
+  mov   x2, #0                                        // no mode
+  bl    _Runtime_Open                                 // open the file
+  mvn   x9, xzr                                       // failure sentinel
+  cmp   x0, x9                                        // check the descriptor
+  b.eq  .Reader_Get_File_Data_Not_Found               // branch if the file is missing
+  mov   x20, x0                                       // keep the descriptor
+.Reader_Get_File_Data_Measure:
+  mov   x0, x20                                       // file descriptor
+  mov   x1, #0                                        // offset
+  mov   x2, #2                                        // whence: end of file
+  bl    _Runtime_Lseek                                // measure the file
+  mov   x21, x0                                       // keep the file length
+  mov   x0, x20                                       // file descriptor
+  bl    _Runtime_Close                                // close the file
+.Reader_Get_File_Data_Allocate:
+  mov   x0, #8                                        // metadata size
+  bl    _Memory_Allocate                              // allocate the metadata
+  cbz   x0, .Reader_Get_File_Data_Failed              // branch on error
+  mov   x22, x0                                       // keep the metadata
+  str   x21, [x22]                                    // store the file length
+.Reader_Get_File_Data_Store:
+  adrp  x9, reader_file_data_cache@PAGE               // cache page
+  add   x9, x9, reader_file_data_cache@PAGEOFF        // cache address
+  ldr   x0, [x9]                                      // data cache map
+  mov   x1, x19                                       // file path
+  mov   x2, #0                                        // ASCIIZ length
+  mov   x3, x22                                       // metadata
+  bl    _Map_Insert                                   // cache the metadata
+  mov   x0, x22                                       // return the metadata
+  b     .Reader_Get_File_Data_Epilogue                // return the metadata
+.Reader_Get_File_Data_Not_Found:
+  adrp  x9, reader_file_data_cache@PAGE               // cache page
+  add   x9, x9, reader_file_data_cache@PAGEOFF        // cache address
+  ldr   x0, [x9]                                      // data cache map
+  mov   x1, x19                                       // file path
+  mov   x2, #0                                        // ASCIIZ length
+  mov   x3, #0                                        // missing marker
+  bl    _Map_Insert                                   // remember the miss
+.Reader_Get_File_Data_Failed:
+  mov   x0, #0                                        // report a missing file
+.Reader_Get_File_Data_Epilogue:
+  ldp   x21, x22, [sp, #32]                           // restore callee-saved registers
+  ldp   x19, x20, [sp, #16]                           // restore callee-saved registers
+  ldp   x29, x30, [sp], #48                           // restore frame pointer and link register
+  ret                                                 // return to caller
+
+/**
+ * @brief   Reads data from a file.
+ *
+ * @param   x0  file path
+ * @param   x1  file length record
+ * @param   x2  destination buffer
+ * @param   x3  file offset
+ * @param   x4  byte count
+ * @retval  x0  zero on success, one on error
+ */
+.global _Reader_Read_File_Data                        // export the routine
+_Reader_Read_File_Data:
+.Reader_Read_File_Data_Prologue:
+  stp   x29, x30, [sp, #-48]!                         // save frame pointer and link register
+  mov   x29, sp                                       // set frame pointer
+  stp   x19, x20, [sp, #16]                           // save callee-saved registers
+  stp   x21, x22, [sp, #32]                           // save callee-saved registers
+  mov   x19, x2                                       // keep the buffer
+  mov   x20, x4                                       // keep the byte count
+  mov   x22, x3                                       // keep the file offset
+.Reader_Read_File_Data_Open:
+  mov   x1, #0                                        // read-only
+  mov   x2, #0                                        // no mode
+  bl    _Runtime_Open                                 // open the file
+  mvn   x9, xzr                                       // failure sentinel
+  cmp   x0, x9                                        // check the descriptor
+  b.eq  .Reader_Read_File_Data_Failed                 // branch on error
+  mov   x21, x0                                       // keep the descriptor
+.Reader_Read_File_Data_Seek:
+  mov   x0, x21                                       // file descriptor
+  mov   x1, x22                                       // file offset
+  mov   x2, #0                                        // whence: start of file
+  bl    _Runtime_Lseek                                // move to the offset
+  mvn   x9, xzr                                       // failure sentinel
+  cmp   x0, x9                                        // check the result
+  b.eq  .Reader_Read_File_Data_Error                  // branch on error
+.Reader_Read_File_Data_Read:
+  mov   x0, x21                                       // file descriptor
+  mov   x1, x19                                       // destination buffer
+  mov   x2, x20                                       // byte count
+  bl    _Runtime_Read                                 // read the data
+  cmp   x0, x20                                       // check the byte count
+  b.ne  .Reader_Read_File_Data_Error                  // branch on error
+  mov   x0, x21                                       // file descriptor
+  bl    _Runtime_Close                                // close the file
+  mov   x0, #0                                        // report success
+  b     .Reader_Read_File_Data_Epilogue
+.Reader_Read_File_Data_Error:
+  mov   x0, x21                                       // file descriptor
+  bl    _Runtime_Close                                // close the file
+.Reader_Read_File_Data_Failed:
+  mov   x0, #1                                        // report an error
+.Reader_Read_File_Data_Epilogue:
+  ldp   x21, x22, [sp, #32]                           // restore callee-saved registers
+  ldp   x19, x20, [sp, #16]                           // restore callee-saved registers
+  ldp   x29, x30, [sp], #48                           // restore frame pointer and link register
+  ret                                                 // return to caller
+
+.section __DATA,__bss                                 // BSS section
+.p2align 3                                            // align to 8-byte boundary
+
+reader_file_source_cache:
+  .zero 8                                             // file source cache
+reader_memory_source_cache:
+  .zero 8                                             // memory source cache
+reader_file_data_cache:
+  .zero 8                                             // file metadata cache
+reader_characters:
+  .zero 256                                           // character classification
