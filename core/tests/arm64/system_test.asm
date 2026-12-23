@@ -40,23 +40,7 @@ segment '__TEXT' readable executable notwritable      ; executable segment
 section '__text' flags(TEXT_FLAGS) align 16           ; code section
 
 include '../../source/macos/arm64/system.inc'         ; system interface under test
-
-; @brief   Allocates memory through the C library.
-;
-; @param   x0  requested size
-; @retval  x0  allocated block
-malloc:
-  adr   x9, libc.malloc                               ; load the allocator address
-  br    x9                                            ; tail-call the C allocator
-
-; @brief   Resizes memory through the C library.
-;
-; @param   x0  existing block
-; @param   x1  requested size
-; @retval  x0  resized block
-realloc:
-  adr   x9, libc.realloc                              ; load the allocator address
-  br    x9                                            ; tail-call the C allocator
+include '../../source/macos/arm64/malloc.inc'         ; memory allocator under test
 
 ; @brief   Entry point for the system interface test.
 ;
@@ -126,12 +110,57 @@ start:
   adr   x0, new_line                                  ; newline address
   mov   x1, #1                                        ; newline length
   bl    display_string                                ; terminate the line
+.start_Test_Malloc:
+  mov   x21, #10                                      ; failure stage
+  mov   x0, #64                                       ; request a small block
+  bl    malloc                                        ; allocate the block
+  cbz   x0, .start_Malloc_Failed                      ; branch if allocation failed
+  mov   x20, x0                                       ; keep the block
+.start_Malloc_Fill:
+  mov   x2, #0                                        ; pattern index
+.start_Malloc_Fill_Loop:
+  mov   w3, w2                                        ; pattern byte
+  strb  w3, [x20, x2]                                 ; store the pattern
+  add   x2, x2, #1                                    ; advance the index
+  cmp   x2, #64                                       ; check the count
+  blo   .start_Malloc_Fill_Loop                       ; loop until filled
+.start_Malloc_Realloc:
+  mov   x21, #11                                      ; failure stage
+  mov   x0, x20                                       ; existing block
+  mov   x1, #256                                      ; requested size
+  bl    realloc                                       ; grow the block
+  cbz   x0, .start_Malloc_Failed                      ; branch if resize failed
+  mov   x20, x0                                       ; keep the new block
+.start_Malloc_Verify:
+  mov   x2, #0                                        ; pattern index
+.start_Malloc_Verify_Loop:
+  mov   x21, #12                                      ; failure stage
+  ldrb  w3, [x20, x2]                                 ; load the stored byte
+  mov   w4, w2                                        ; expected byte
+  cmp   w3, w4                                        ; compare the pattern
+  bne   .start_Malloc_Failed                          ; branch on corruption
+  add   x2, x2, #1                                    ; advance the index
+  cmp   x2, #64                                       ; check the count
+  blo   .start_Malloc_Verify_Loop                     ; loop until verified
+.start_Malloc_Free:
+  mov   x21, #13                                      ; failure stage
+  mov   x0, x20                                       ; block address
+  bl    mfree                                         ; release the block
+  cbnz  x0, .start_Malloc_Failed                      ; branch on error
+  b     .start_Success                                ; report success
+.start_Malloc_Failed:
+  mov   x0, x21                                       ; report the failure stage
+  b     .start_Exit                                   ; exit the process
 .start_Success:
   mov   x0, #0                                        ; success status
   b     .start_Exit                                   ; branch to the exit
 .start_Failed:
   mov   x0, #1                                        ; failure status
 .start_Exit:
+  call_import libc.exit                               ; exit the process
+
+out_of_memory:
+  mov   x0, #3                                        ; failure status
   call_import libc.exit                               ; exit the process
 
 segment '__DATA' readable writable notexecutable      ; writable data segment
@@ -150,6 +179,7 @@ new_line db 10                                        ; newline character
 files dq ?                                            ; file table pointer
 files_count dq ?                                      ; file table entry count
 files_maximum_count dq ?                              ; file table capacity
+malloc_freelist dq ?                                  ; allocator free list
 timestamp dq ?                                        ; startup timestamp
 local_heap_available db ?                             ; local heap availability flag
 path_buffer rb 1000h                                  ; path conversion buffer

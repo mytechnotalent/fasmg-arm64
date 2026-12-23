@@ -1,2 +1,5 @@
 /build/
 .DS_Store
+/bootstrap/
+core/tests/arm64/system_test
+core/examples/arm64/hello
