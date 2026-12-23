@@ -80,12 +80,12 @@ _Instruction_Assemble:
   b     .Instruction_Assemble_Fixed_Loop              // check the next entry
 .Instruction_Assemble_AddSub:
   cmp   x20, #3                                       // three characters?
-  b.ne  .Instruction_Assemble_Branch                  // branch if not
+  b.ne  .Instruction_Assemble_Cbz                     // branch if not
   ldrb  w9, [x19]                                     // load the first character
   cmp   w9, #'a'                                      // add?
   b.eq  .Instruction_Assemble_AddSub_Add
   cmp   w9, #'s'                                      // sub?
-  b.ne  .Instruction_Assemble_Branch                  // branch if not
+  b.ne  .Instruction_Assemble_Cbz                     // branch if not
   adrp  x10, mnemonic_sub@PAGE                        // mnemonic page
   add   x10, x10, mnemonic_sub@PAGEOFF                // mnemonic address
   movz  w14, #0xD100                                  // sub immediate base
@@ -99,7 +99,7 @@ _Instruction_Assemble:
   mov   x1, x10                                       // expected mnemonic
   mov   x2, #3                                        // mnemonic length
   bl    _Memory_Compare                               // compare the mnemonics
-  cbnz  x0, .Instruction_Assemble_Branch              // branch if they differ
+  cbnz  x0, .Instruction_Assemble_Cbz                 // branch if they differ
 .Instruction_Assemble_AddSub_Rd:
   cmp   x21, x22                                      // check the operands
   b.hs  .Instruction_Assemble_Error                   // branch if empty
@@ -206,6 +206,105 @@ _Instruction_Assemble:
   lsl   x11, x13, #5                                  // place Rn
   orr   x10, x10, x11                                 // include Rn
   orr   x10, x10, x24                                 // include Rd
+  orr   x0, x14, x10                                  // encode the instruction
+  mov   x1, #0                                        // report success
+  mov   x2, #INSTRUCTION_SIZE                         // instruction size
+  b     .Instruction_Assemble_Epilogue
+
+.Instruction_Assemble_Cbz:
+  ldrb  w9, [x19]                                     // load the first character
+  cmp   w9, #'c'                                      // starts with c?
+  b.ne  .Instruction_Assemble_Branch                  // branch if not
+  cmp   x20, #3                                       // cbz length?
+  b.ne  .Instruction_Assemble_Cbnz                    // branch if not
+  adrp  x10, mnemonic_cbz@PAGE                        // mnemonic page
+  add   x10, x10, mnemonic_cbz@PAGEOFF                // mnemonic address
+  mov   x0, x19                                       // mnemonic address
+  mov   x1, x10                                       // expected mnemonic
+  mov   x2, #3                                        // mnemonic length
+  bl    _Memory_Compare                               // compare the mnemonics
+  cbnz  x0, .Instruction_Assemble_Branch              // branch if they differ
+  movz  w14, #0xB400                                  // cbz base
+  b     .Instruction_Assemble_Cbz_Name_Ok
+.Instruction_Assemble_Cbnz:
+  cmp   x20, #4                                       // cbnz length?
+  b.ne  .Instruction_Assemble_Branch                  // branch if not
+  adrp  x10, mnemonic_cbnz@PAGE                       // mnemonic page
+  add   x10, x10, mnemonic_cbnz@PAGEOFF               // mnemonic address
+  mov   x0, x19                                       // mnemonic address
+  mov   x1, x10                                       // expected mnemonic
+  mov   x2, #4                                        // mnemonic length
+  bl    _Memory_Compare                               // compare the mnemonics
+  cbnz  x0, .Instruction_Assemble_Branch              // branch if they differ
+  movz  w14, #0xB500                                  // cbnz base
+.Instruction_Assemble_Cbz_Name_Ok:
+  // parse Rt
+  cmp   x21, x22                                      // check the operands
+  b.hs  .Instruction_Assemble_Error                   // branch if empty
+  ldrb  w9, [x21]                                     // load the character
+  cmp   w9, #' '                                      // leading space?
+  b.ne  .Instruction_Assemble_Cbz_Reg                 // branch if not
+  add   x21, x21, #1                                  // skip the space
+  b     .Instruction_Assemble_Cbz_Name_Ok             // continue
+.Instruction_Assemble_Cbz_Reg:
+  cmp   w9, #'x'                                      // 64-bit register?
+  b.ne  .Instruction_Assemble_Error                   // branch if not
+  add   x21, x21, #1                                  // skip the register prefix
+  mov   x24, #0                                       // Rt number
+.Instruction_Assemble_Cbz_Digits:
+  cmp   x21, x22                                      // check the operands
+  b.hs  .Instruction_Assemble_Cbz_Done                // branch when done
+  ldrb  w9, [x21]                                     // load a digit
+  cmp   w9, #'0'                                      // digit range?
+  b.lo  .Instruction_Assemble_Cbz_Done                // branch if below
+  cmp   w9, #'9'                                      // digit range?
+  b.hi  .Instruction_Assemble_Cbz_Done                // branch if above
+  sub   w9, w9, #'0'                                  // digit value
+  mov   w10, #10                                      // decimal base
+  mul   w24, w24, w10                                 // shift the register number
+  add   w24, w24, w9                                  // include the digit
+  add   x21, x21, #1                                  // advance the cursor
+  b     .Instruction_Assemble_Cbz_Digits              // parse the next digit
+.Instruction_Assemble_Cbz_Done:
+  cmp   w24, #30                                      // check the register number
+  b.hi  .Instruction_Assemble_Error                   // branch if out of range
+.Instruction_Assemble_Cbz_Comma:
+  cmp   x21, x22                                      // check the operands
+  b.hs  .Instruction_Assemble_Error                   // branch if empty
+  ldrb  w9, [x21]                                     // load the character
+  cmp   w9, #' '                                      // leading space?
+  b.ne  .Instruction_Assemble_Cbz_Comma_Char          // branch if not
+  add   x21, x21, #1                                  // skip the space
+  b     .Instruction_Assemble_Cbz_Comma               // continue
+.Instruction_Assemble_Cbz_Comma_Char:
+  cmp   w9, #','                                      // comma?
+  b.ne  .Instruction_Assemble_Error                   // branch if not
+  add   x21, x21, #1                                  // skip the separator
+.Instruction_Assemble_Cbz_Target:
+  cmp   x21, x22                                      // check the operands
+  b.hs  .Instruction_Assemble_Error                   // branch if empty
+  ldrb  w9, [x21]                                     // load the character
+  cmp   w9, #' '                                      // leading space?
+  b.ne  .Instruction_Assemble_Cbz_Expr                // branch if not
+  add   x21, x21, #1                                  // skip the space
+  b     .Instruction_Assemble_Cbz_Target              // continue
+.Instruction_Assemble_Cbz_Expr:
+  mov   x0, x21                                       // expression start
+  sub   x1, x22, x21                                  // expression length
+  bl    _Expression_Evaluate                          // evaluate the target
+  cbnz  x1, .Instruction_Assemble_Error               // branch on error
+  sub   x0, x0, x23                                   // compute the offset
+  asr   x0, x0, #2                                    // convert to words
+  mov   x9, #0x40000                                  // 19-bit range
+  neg   x10, x9                                       // negative range
+  cmp   x0, x10                                       // check the lower bound
+  b.lt  .Instruction_Assemble_Error                   // branch if out of range
+  cmp   x0, x9                                        // check the upper bound
+  b.ge  .Instruction_Assemble_Error                   // branch if out of range
+  and   x0, x0, #0x7FFFF                              // mask imm19
+  lsl   w14, w14, #16                                 // place opcode
+  lsl   x10, x0, #5                                   // place imm19
+  orr   x10, x10, x24                                 // include Rt
   orr   x0, x14, x10                                  // encode the instruction
   mov   x1, #0                                        // report success
   mov   x2, #INSTRUCTION_SIZE                         // instruction size
@@ -431,6 +530,10 @@ mnemonic_b:
   .ascii "b"                                          // b mnemonic
 mnemonic_bl:
   .ascii "bl"                                         // bl mnemonic
+mnemonic_cbz:
+  .ascii "cbz"                                        // cbz mnemonic
+mnemonic_cbnz:
+  .ascii "cbnz"                                       // cbnz mnemonic
 mnemonic_svc:
   .ascii "svc"                                        // svc mnemonic
 

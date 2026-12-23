@@ -24,6 +24,9 @@
 .equ ADD_WORD, 0x91002820                             // expected add word
 .equ SUB_WORD, 0xD1001021                             // expected sub word
 .equ ADD_OPERANDS_LENGTH, 11                          // "x0, x1, #10" length
+.equ CBZ_WORD, 0xB4000081                             // expected cbz word
+.equ CBNZ_WORD, 0xB5000082                            // expected cbnz word
+.equ CBZ_OPERANDS_LENGTH, 9                           // "x1, 0x110" length
 .equ SUB_OPERANDS_LENGTH, 10                          // "x1, x1, #4" length
 .equ B_WORD, 0x14000004                               // expected b word
 .equ BL_WORD, 0x94000004                              // expected bl word
@@ -193,6 +196,36 @@ _Instruction_Test_Start:
   movk  w9, #((SUB_WORD >> 16) & 0xFFFF), lsl 16      // expected high half
   cmp   w0, w9                                        // compare the encodings
   b.ne  .Instruction_Test_Start_Failed                // branch on mismatch
+.Instruction_Test_Start_Cbz:
+  mov   x23, #12                                      // failure stage
+  adrp  x0, name_cbz@PAGE                             // mnemonic page
+  add   x0, x0, name_cbz@PAGEOFF                      // mnemonic address
+  mov   x1, #3                                        // mnemonic length
+  adrp  x2, cbz_operands@PAGE                         // operands page
+  add   x2, x2, cbz_operands@PAGEOFF                  // operands address
+  add   x3, x2, #CBZ_OPERANDS_LENGTH                  // operands end
+  mov   x4, #0x100                                    // address
+  bl    _Instruction_Assemble                         // encode the instruction
+  cbnz  x1, .Instruction_Test_Start_Failed            // branch on error
+  movz  w9, #(CBZ_WORD & 0xFFFF)                      // expected low half
+  movk  w9, #((CBZ_WORD >> 16) & 0xFFFF), lsl 16      // expected high half
+  cmp   w0, w9                                        // compare the encodings
+  b.ne  .Instruction_Test_Start_Failed                // branch on mismatch
+.Instruction_Test_Start_Cbnz:
+  mov   x23, #13                                      // failure stage
+  adrp  x0, name_cbnz@PAGE                            // mnemonic page
+  add   x0, x0, name_cbnz@PAGEOFF                     // mnemonic address
+  mov   x1, #4                                        // mnemonic length
+  adrp  x2, cbnz_operands@PAGE                        // operands page
+  add   x2, x2, cbnz_operands@PAGEOFF                 // operands address
+  add   x3, x2, #CBZ_OPERANDS_LENGTH                  // operands end
+  mov   x4, #0x100                                    // address
+  bl    _Instruction_Assemble                         // encode the instruction
+  cbnz  x1, .Instruction_Test_Start_Failed            // branch on error
+  movz  w9, #(CBNZ_WORD & 0xFFFF)                     // expected low half
+  movk  w9, #((CBNZ_WORD >> 16) & 0xFFFF), lsl 16     // expected high half
+  cmp   w0, w9                                        // compare the encodings
+  b.ne  .Instruction_Test_Start_Failed                // branch on mismatch
 .Instruction_Test_Start_Unknown:
   mov   x23, #4                                       // failure stage
   adrp  x0, name_bogus@PAGE                           // mnemonic page
@@ -241,10 +274,18 @@ add_operands:
   .ascii "x0, x1, #10"                                // add operands
 sub_operands:
   .ascii "x1, x1, #4"                                 // sub operands
+cbz_operands:
+  .ascii "x1, 0x110"                                  // cbz operands
+cbnz_operands:
+  .ascii "x2, 0x110"                                  // cbnz operands
 name_add:
   .ascii "add"                                        // add mnemonic
 name_sub:
   .ascii "sub"                                        // sub mnemonic
+name_cbz:
+  .ascii "cbz"                                        // cbz mnemonic
+name_cbnz:
+  .ascii "cbnz"                                       // cbnz mnemonic
 name_bogus:
   .ascii "bogus"                                      // unknown mnemonic
 svc_operands:
