@@ -17,6 +17,7 @@ to 64-bit AArch64 and tested; the assembler engine itself is next.
 | ARM64 Mach-O output | working |
 | macOS platform layer (`core/source/macos/arm64/system.inc`) | ported, tested |
 | Allocator (`core/source/macos/arm64/malloc.inc`) | ported, tested |
+| String map (`core/source/macos/arm64/map.inc`) | ported, tested |
 | fasmg engine core (`core/source/*.inc`) | not yet ported |
 | `fasmg.asm` entry point | not yet ported |
 
@@ -56,6 +57,7 @@ core/source/macos/arm64/   ARM64 host port
   selfhost.inc            AArch64 instruction encoder, MachO64 settings, AAPCS64 ccall
   system.inc              macOS platform layer
   malloc.inc              allocator
+  map.inc                 string map
   PORTING.md              decisions and findings
 core/tests/arm64/         ARM64 regression tests
 core/examples/arm64/      ARM64 examples

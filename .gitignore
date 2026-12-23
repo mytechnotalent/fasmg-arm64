@@ -2,4 +2,5 @@
 .DS_Store
 /bootstrap/
 core/tests/arm64/system_test
+core/tests/arm64/map_test
 core/examples/arm64/hello

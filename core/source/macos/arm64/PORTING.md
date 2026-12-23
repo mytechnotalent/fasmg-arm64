@@ -59,5 +59,8 @@ stay in `w` registers.
 - `selfhost.inc` - AArch64 instruction encoder, MachO64 settings, AAPCS64
   `ccall`.
 - `system.inc` - ported macOS platform layer (64-bit).
-- `core/tests/arm64/system_test.asm` - platform layer regression test.
+- `malloc.inc` - ported allocator (64-bit).
+- `map.inc` - ported string map (64-bit).
+- `core/tests/arm64/system_test.asm` - platform and allocator regression test.
+- `core/tests/arm64/map_test.asm` - string map regression test.
 - Still to port: the engine (`core/source/*.inc`) and the `fasmg.asm` entry.
