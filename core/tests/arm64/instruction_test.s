@@ -1,0 +1,113 @@
+/**
+ * FILE: instruction_test.s
+ *
+ * DESCRIPTION:
+ * AArch64 instruction encoder test. Verifies fixed-form and svc encodings
+ * and the rejection of unknown mnemonics.
+ *
+ * AUTHOR: Kevin Thomas
+ * CREATION DATE: December 23, 2026
+ * UPDATE DATE: December 23, 2026
+ */
+
+.arch armv8-a                                         // target ARMv8-A
+
+.equ NOP_WORD, 0xD503201F                             // expected nop word
+.equ RET_WORD, 0xD65F03C0                             // expected ret word
+.equ SVC_WORD, 0xD4001001                             // expected svc word
+.equ SVC_OPERANDS_LENGTH, 5                           // "#0x80" length
+
+/**
+ * Initialize the .text section.
+ * The .text section contains executable code.
+ */
+.section __TEXT,__text,regular,pure_instructions      // code section
+.p2align 2                                            // align to 4-byte boundary
+
+/**
+ * @brief   Entry point.
+ *
+ * @param   None
+ * @retval  None
+ */
+.global _Instruction_Test_Start                       // export the entry point
+_Instruction_Test_Start:
+.Instruction_Test_Start_Nop:
+  mov   x23, #1                                       // failure stage
+  adrp  x0, name_nop@PAGE                             // mnemonic page
+  add   x0, x0, name_nop@PAGEOFF                      // mnemonic address
+  mov   x1, #3                                        // mnemonic length
+  mov   x2, #0                                        // no operands
+  mov   x3, #0                                        // no operands
+  mov   x4, #0                                        // address
+  bl    _Instruction_Assemble                         // encode the instruction
+  cbnz  x1, .Instruction_Test_Start_Failed            // branch on error
+  movz  w9, #(NOP_WORD & 0xFFFF)                      // expected low half
+  movk  w9, #((NOP_WORD >> 16) & 0xFFFF), lsl 16      // expected high half
+  cmp   w0, w9                                        // compare the encodings
+  b.ne  .Instruction_Test_Start_Failed                // branch on mismatch
+  cmp   x2, #4                                        // instruction size
+  b.ne  .Instruction_Test_Start_Failed                // branch on mismatch
+.Instruction_Test_Start_Ret:
+  mov   x23, #2                                       // failure stage
+  adrp  x0, name_ret@PAGE                             // mnemonic page
+  add   x0, x0, name_ret@PAGEOFF                      // mnemonic address
+  mov   x1, #3                                        // mnemonic length
+  mov   x2, #0                                        // no operands
+  mov   x3, #0                                        // no operands
+  mov   x4, #0                                        // address
+  bl    _Instruction_Assemble                         // encode the instruction
+  cbnz  x1, .Instruction_Test_Start_Failed            // branch on error
+  movz  w9, #(RET_WORD & 0xFFFF)                      // expected low half
+  movk  w9, #((RET_WORD >> 16) & 0xFFFF), lsl 16      // expected high half
+  cmp   w0, w9                                        // compare the encodings
+  b.ne  .Instruction_Test_Start_Failed                // branch on mismatch
+.Instruction_Test_Start_Svc:
+  mov   x23, #3                                       // failure stage
+  adrp  x0, name_svc@PAGE                             // mnemonic page
+  add   x0, x0, name_svc@PAGEOFF                      // mnemonic address
+  mov   x1, #3                                        // mnemonic length
+  adrp  x2, svc_operands@PAGE                         // operands page
+  add   x2, x2, svc_operands@PAGEOFF                  // operands address
+  add   x3, x2, #SVC_OPERANDS_LENGTH                  // operands end
+  mov   x4, #0                                        // address
+  bl    _Instruction_Assemble                         // encode the instruction
+  cbnz  x1, .Instruction_Test_Start_Failed            // branch on error
+  movz  w9, #(SVC_WORD & 0xFFFF)                      // expected low half
+  movk  w9, #((SVC_WORD >> 16) & 0xFFFF), lsl 16      // expected high half
+  cmp   w0, w9                                        // compare the encodings
+  b.ne  .Instruction_Test_Start_Failed                // branch on mismatch
+.Instruction_Test_Start_Unknown:
+  mov   x23, #4                                       // failure stage
+  adrp  x0, name_bogus@PAGE                           // mnemonic page
+  add   x0, x0, name_bogus@PAGEOFF                    // mnemonic address
+  mov   x1, #5                                        // mnemonic length
+  mov   x2, #0                                        // no operands
+  mov   x3, #0                                        // no operands
+  mov   x4, #0                                        // address
+  bl    _Instruction_Assemble                         // encode the instruction
+  cbz   x1, .Instruction_Test_Start_Failed            // branch if it succeeded
+.Instruction_Test_Start_Success:
+  mov   x0, #0                                        // success status
+  b     .Instruction_Test_Start_Exit
+.Instruction_Test_Start_Failed:
+  mov   x0, x23                                       // failure stage
+.Instruction_Test_Start_Exit:
+  bl    _Runtime_Exit                                 // exit the process
+
+/**
+ * Test data and constants.
+ * The data section is used for static data.
+ */
+.section __DATA,__data                                // data section
+
+name_nop:
+  .ascii "nop"                                        // nop mnemonic
+name_ret:
+  .ascii "ret"                                        // ret mnemonic
+name_svc:
+  .ascii "svc"                                        // svc mnemonic
+name_bogus:
+  .ascii "bogus"                                      // unknown mnemonic
+svc_operands:
+  .ascii "#0x80"                                      // svc immediate

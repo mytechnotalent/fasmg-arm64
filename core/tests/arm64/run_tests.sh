@@ -23,7 +23,7 @@ cd "$(dirname "$0")"
 
 # Native source modules
 ROOT="../../source/macos/arm64"
-SOURCES="$ROOT/runtime.s $ROOT/string.s $ROOT/memory.s $ROOT/map.s $ROOT/symbol.s $ROOT/expression.s $ROOT/engine.s $ROOT/reader.s"
+SOURCES="$ROOT/runtime.s $ROOT/string.s $ROOT/memory.s $ROOT/map.s $ROOT/symbol.s $ROOT/expression.s $ROOT/engine.s $ROOT/instruction.s $ROOT/reader.s"
 
 # Temporary output directory
 OUTPUT=$(mktemp -d)
@@ -51,6 +51,7 @@ run symbol_test _Symbol_Test_Start
 run expression_test _Expression_Test_Start
 run engine_test _Engine_Test_Start
 run address_test _Address_Test_Start
+run instruction_test _Instruction_Test_Start
 run reader_test _Reader_Test_Start
 run reader_cache_test _Reader_Test_Start
 

@@ -1,0 +1,137 @@
+/**
+ * FILE: instruction.s
+ *
+ * DESCRIPTION:
+ * AArch64 instruction encoder for fasmg. Encodes the instructions supported
+ * by the native engine into machine words.
+ *
+ * AUTHOR: Kevin Thomas
+ * CREATION DATE: December 23, 2026
+ * UPDATE DATE: December 23, 2026
+ */
+
+.arch armv8-a                                         // target ARMv8-A
+
+.equ FIXED_ENTRY_SIZE, 24                             // fixed instruction entry
+.equ FIXED_NAME, 0                                    // mnemonic address
+.equ FIXED_LENGTH, 8                                  // mnemonic length
+.equ FIXED_WORD, 16                                   // encoded word
+
+.equ SVC_BASE, 0xD4000001                             // svc encoding base
+.equ INSTRUCTION_SIZE, 4                              // instruction size
+
+/**
+ * Initialize the .text section.
+ * The .text section contains executable code.
+ */
+.section __TEXT,__text,regular,pure_instructions      // code section
+.p2align 2                                            // align to 4-byte boundary
+
+/**
+ * @brief   Encodes one AArch64 instruction.
+ *
+ * @param   x0  mnemonic address
+ * @param   x1  mnemonic length
+ * @param   x2  operands start
+ * @param   x3  operands end
+ * @param   x4  current address
+ * @retval  x0  encoded word
+ * @retval  x1  zero on success, one on error
+ * @retval  x2  instruction size
+ */
+.global _Instruction_Assemble                         // export the routine
+_Instruction_Assemble:
+.Instruction_Assemble_Prologue:
+  stp   x29, x30, [sp, #-64]!                         // save frame pointer and link register
+  mov   x29, sp                                       // set frame pointer
+  stp   x19, x20, [sp, #16]                           // save callee-saved registers
+  stp   x21, x22, [sp, #32]                           // save callee-saved registers
+  stp   x23, x24, [sp, #48]                           // save callee-saved registers
+  mov   x19, x0                                       // keep the mnemonic
+  mov   x20, x1                                       // keep the mnemonic length
+  mov   x21, x2                                       // keep the operands start
+  mov   x22, x3                                       // keep the operands end
+  mov   x23, x4                                       // keep the address
+.Instruction_Assemble_Fixed:
+  adrp  x24, fixed_instructions@PAGE                  // table page
+  add   x24, x24, fixed_instructions@PAGEOFF          // table address
+  mov   x9, #0                                        // table index
+.Instruction_Assemble_Fixed_Loop:
+  mov   x10, #FIXED_COUNT                             // table entry count
+  cmp   x9, x10                                       // check the index
+  b.hs  .Instruction_Assemble_Service                 // branch when done
+  mov   x10, #FIXED_ENTRY_SIZE                        // entry size
+  mul   x10, x9, x10                                  // entry offset
+  add   x11, x24, x10                                 // entry address
+  ldr   x1, [x11, #FIXED_LENGTH]                      // entry mnemonic length
+  cmp   x20, x1                                       // compare the lengths
+  b.ne  .Instruction_Assemble_Fixed_Next              // branch if they differ
+  ldr   x1, [x11, #FIXED_NAME]                        // entry mnemonic
+  mov   x0, x19                                       // mnemonic address
+  mov   x2, x20                                       // mnemonic length
+  bl    _Memory_Compare                               // compare the mnemonics
+  cbnz  x0, .Instruction_Assemble_Fixed_Next          // branch if they differ
+  ldr   x0, [x11, #FIXED_WORD]                        // encoded word
+  mov   x1, #0                                        // report success
+  mov   x2, #INSTRUCTION_SIZE                         // instruction size
+  b     .Instruction_Assemble_Epilogue
+.Instruction_Assemble_Fixed_Next:
+  add   x9, x9, #1                                    // next table entry
+  b     .Instruction_Assemble_Fixed_Loop              // check the next entry
+.Instruction_Assemble_Service:
+  cmp   x20, #3                                       // "svc" has three characters
+  b.ne  .Instruction_Assemble_Error                   // branch if not
+  adrp  x9, mnemonic_svc@PAGE                         // mnemonic page
+  add   x9, x9, mnemonic_svc@PAGEOFF                  // mnemonic address
+  mov   x0, x19                                       // mnemonic address
+  mov   x1, x9                                        // expected mnemonic
+  mov   x2, #3                                        // mnemonic length
+  bl    _Memory_Compare                               // compare the mnemonics
+  cbnz  x0, .Instruction_Assemble_Error               // branch if they differ
+.Instruction_Assemble_Service_Operand:
+  cmp   x21, x22                                      // check the operands
+  b.hs  .Instruction_Assemble_Error                   // branch if empty
+  ldrb  w9, [x21]                                     // load the first character
+  cmp   w9, #'#'                                      // immediate marker?
+  b.ne  .Instruction_Assemble_Error                   // branch if not
+  add   x0, x21, #1                                   // immediate text
+  sub   x1, x22, x0                                   // immediate length
+  bl    _Expression_Evaluate                          // evaluate the immediate
+  cbnz  x1, .Instruction_Assemble_Error               // branch on error
+  cmp   x0, #0x10000                                  // check the immediate range
+  b.hs  .Instruction_Assemble_Error                   // branch if out of range
+  lsl   x0, x0, #5                                    // place the immediate
+  movz  x9, #(SVC_BASE & 0xFFFF)                      // svc base, low half
+  movk  x9, #((SVC_BASE >> 16) & 0xFFFF), lsl 16      // svc base, high half
+  orr   x0, x0, x9                                    // encode the instruction
+  mov   x1, #0                                        // report success
+  mov   x2, #INSTRUCTION_SIZE                         // instruction size
+  b     .Instruction_Assemble_Epilogue
+.Instruction_Assemble_Error:
+  mov   x1, #1                                        // report an error
+.Instruction_Assemble_Epilogue:
+  ldp   x23, x24, [sp, #48]                           // restore callee-saved registers
+  ldp   x21, x22, [sp, #32]                           // restore callee-saved registers
+  ldp   x19, x20, [sp, #16]                           // restore callee-saved registers
+  ldp   x29, x30, [sp], #64                           // restore frame pointer and link register
+  ret                                                 // return to caller
+
+/**
+ * Test data and constants.
+ * The data section is used for static data.
+ */
+.section __DATA,__data                                // data section
+.p2align 3                                            // align to 8-byte boundary
+
+mnemonic_nop:
+  .ascii "nop"                                        // nop mnemonic
+mnemonic_ret:
+  .ascii "ret"                                        // ret mnemonic
+mnemonic_svc:
+  .ascii "svc"                                        // svc mnemonic
+
+.p2align 3                                            // align to 8-byte boundary
+fixed_instructions:
+  .quad mnemonic_nop, 3, 0xD503201F                   // nop encoding
+  .quad mnemonic_ret, 3, 0xD65F03C0                   // ret encoding
+.equ FIXED_COUNT, 2                                   // fixed instruction count
