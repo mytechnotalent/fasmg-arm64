@@ -21,6 +21,10 @@
 .equ MOV_OPERANDS_LENGTH, 11                          // "x0, #0x1234" length
 .equ MOV_REG_WORD, 0xAA0103E2                         // expected mov reg word
 .equ MOV_REG_OPERANDS_LENGTH, 6                       // "x2, x1" length
+.equ ADD_WORD, 0x91002820                             // expected add word
+.equ SUB_WORD, 0xD1001021                             // expected sub word
+.equ ADD_OPERANDS_LENGTH, 11                          // "x0, x1, #10" length
+.equ SUB_OPERANDS_LENGTH, 10                          // "x1, x1, #4" length
 .equ B_WORD, 0x14000004                               // expected b word
 .equ BL_WORD, 0x94000004                              // expected bl word
 .equ BRANCH_OPERANDS_LENGTH, 5                        // "0x110" length
@@ -159,6 +163,36 @@ _Instruction_Test_Start:
   movk  w9, #((MOV_REG_WORD >> 16) & 0xFFFF), lsl 16  // expected high half
   cmp   w0, w9                                        // compare the encodings
   b.ne  .Instruction_Test_Start_Failed                // branch on mismatch
+.Instruction_Test_Start_Add:
+  mov   x23, #10                                      // failure stage
+  adrp  x0, name_add@PAGE                             // mnemonic page
+  add   x0, x0, name_add@PAGEOFF                      // mnemonic address
+  mov   x1, #3                                        // mnemonic length
+  adrp  x2, add_operands@PAGE                         // operands page
+  add   x2, x2, add_operands@PAGEOFF                  // operands address
+  add   x3, x2, #ADD_OPERANDS_LENGTH                  // operands end
+  mov   x4, #0                                        // address
+  bl    _Instruction_Assemble                         // encode the instruction
+  cbnz  x1, .Instruction_Test_Start_Failed            // branch on error
+  movz  w9, #(ADD_WORD & 0xFFFF)                      // expected low half
+  movk  w9, #((ADD_WORD >> 16) & 0xFFFF), lsl 16      // expected high half
+  cmp   w0, w9                                        // compare the encodings
+  b.ne  .Instruction_Test_Start_Failed                // branch on mismatch
+.Instruction_Test_Start_Sub:
+  mov   x23, #11                                      // failure stage
+  adrp  x0, name_sub@PAGE                             // mnemonic page
+  add   x0, x0, name_sub@PAGEOFF                      // mnemonic address
+  mov   x1, #3                                        // mnemonic length
+  adrp  x2, sub_operands@PAGE                         // operands page
+  add   x2, x2, sub_operands@PAGEOFF                  // operands address
+  add   x3, x2, #SUB_OPERANDS_LENGTH                  // operands end
+  mov   x4, #0                                        // address
+  bl    _Instruction_Assemble                         // encode the instruction
+  cbnz  x1, .Instruction_Test_Start_Failed            // branch on error
+  movz  w9, #(SUB_WORD & 0xFFFF)                      // expected low half
+  movk  w9, #((SUB_WORD >> 16) & 0xFFFF), lsl 16      // expected high half
+  cmp   w0, w9                                        // compare the encodings
+  b.ne  .Instruction_Test_Start_Failed                // branch on mismatch
 .Instruction_Test_Start_Unknown:
   mov   x23, #4                                       // failure stage
   adrp  x0, name_bogus@PAGE                           // mnemonic page
@@ -203,6 +237,14 @@ branch_operands:
   .ascii "0x110"                                      // branch target
 mov_reg_operands:
   .ascii "x2, x1"                                     // mov register operands
+add_operands:
+  .ascii "x0, x1, #10"                                // add operands
+sub_operands:
+  .ascii "x1, x1, #4"                                 // sub operands
+name_add:
+  .ascii "add"                                        // add mnemonic
+name_sub:
+  .ascii "sub"                                        // sub mnemonic
 name_bogus:
   .ascii "bogus"                                      // unknown mnemonic
 svc_operands:

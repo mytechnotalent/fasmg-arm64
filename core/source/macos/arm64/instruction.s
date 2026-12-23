@@ -59,7 +59,7 @@ _Instruction_Assemble:
 .Instruction_Assemble_Fixed_Loop:
   mov   x10, #FIXED_COUNT                             // table entry count
   cmp   x9, x10                                       // check the index
-  b.hs  .Instruction_Assemble_Branch                  // branch when done
+  b.hs  .Instruction_Assemble_AddSub                  // branch when done
   mov   x10, #FIXED_ENTRY_SIZE                        // entry size
   mul   x10, x9, x10                                  // entry offset
   add   x11, x24, x10                                 // entry address
@@ -78,6 +78,139 @@ _Instruction_Assemble:
 .Instruction_Assemble_Fixed_Next:
   add   x9, x9, #1                                    // next table entry
   b     .Instruction_Assemble_Fixed_Loop              // check the next entry
+.Instruction_Assemble_AddSub:
+  cmp   x20, #3                                       // three characters?
+  b.ne  .Instruction_Assemble_Branch                  // branch if not
+  ldrb  w9, [x19]                                     // load the first character
+  cmp   w9, #'a'                                      // add?
+  b.eq  .Instruction_Assemble_AddSub_Add
+  cmp   w9, #'s'                                      // sub?
+  b.ne  .Instruction_Assemble_Branch                  // branch if not
+  adrp  x10, mnemonic_sub@PAGE                        // mnemonic page
+  add   x10, x10, mnemonic_sub@PAGEOFF                // mnemonic address
+  movz  w14, #0xD100                                  // sub immediate base
+  b     .Instruction_Assemble_AddSub_Name
+.Instruction_Assemble_AddSub_Add:
+  adrp  x10, mnemonic_add@PAGE                        // mnemonic page
+  add   x10, x10, mnemonic_add@PAGEOFF                // mnemonic address
+  movz  w14, #0x9100                                  // add immediate base
+.Instruction_Assemble_AddSub_Name:
+  mov   x0, x19                                       // mnemonic address
+  mov   x1, x10                                       // expected mnemonic
+  mov   x2, #3                                        // mnemonic length
+  bl    _Memory_Compare                               // compare the mnemonics
+  cbnz  x0, .Instruction_Assemble_Branch              // branch if they differ
+.Instruction_Assemble_AddSub_Rd:
+  cmp   x21, x22                                      // check the operands
+  b.hs  .Instruction_Assemble_Error                   // branch if empty
+  ldrb  w9, [x21]                                     // load the character
+  cmp   w9, #' '                                      // leading space?
+  b.ne  .Instruction_Assemble_AddSub_Rd_Prefix        // branch if not
+  add   x21, x21, #1                                  // skip the space
+  b     .Instruction_Assemble_AddSub_Rd               // check the next character
+.Instruction_Assemble_AddSub_Rd_Prefix:
+  cmp   w9, #'x'                                      // 64-bit register?
+  b.ne  .Instruction_Assemble_Error                   // branch if not
+  add   x21, x21, #1                                  // skip the register prefix
+  mov   x24, #0                                       // Rd number
+.Instruction_Assemble_AddSub_Rd_Digits:
+  cmp   x21, x22                                      // check the operands
+  b.hs  .Instruction_Assemble_AddSub_Rd_Done          // branch when done
+  ldrb  w9, [x21]                                     // load a digit
+  cmp   w9, #'0'                                      // digit range?
+  b.lo  .Instruction_Assemble_AddSub_Rd_Done          // branch if below
+  cmp   w9, #'9'                                      // digit range?
+  b.hi  .Instruction_Assemble_AddSub_Rd_Done          // branch if above
+  sub   w9, w9, #'0'                                  // digit value
+  mov   w10, #10                                      // decimal base
+  mul   w24, w24, w10                                 // shift the register number
+  add   w24, w24, w9                                  // include the digit
+  add   x21, x21, #1                                  // advance the cursor
+  b     .Instruction_Assemble_AddSub_Rd_Digits        // parse the next digit
+.Instruction_Assemble_AddSub_Rd_Done:
+  cmp   w24, #30                                      // check the register number
+  b.hi  .Instruction_Assemble_Error                   // branch if out of range
+.Instruction_Assemble_AddSub_Comma1:
+  cmp   x21, x22                                      // check the operands
+  b.hs  .Instruction_Assemble_Error                   // branch if empty
+  ldrb  w9, [x21]                                     // load the character
+  cmp   w9, #' '                                      // leading space?
+  b.ne  .Instruction_Assemble_AddSub_Comma1_Char      // branch if not
+  add   x21, x21, #1                                  // skip the space
+  b     .Instruction_Assemble_AddSub_Comma1           // continue
+.Instruction_Assemble_AddSub_Comma1_Char:
+  cmp   w9, #','                                      // comma?
+  b.ne  .Instruction_Assemble_Error                   // branch if not
+  add   x21, x21, #1                                  // skip the separator
+.Instruction_Assemble_AddSub_Rn:
+  cmp   x21, x22                                      // check the operands
+  b.hs  .Instruction_Assemble_Error                   // branch if empty
+  ldrb  w9, [x21]                                     // load the character
+  cmp   w9, #' '                                      // leading space?
+  b.ne  .Instruction_Assemble_AddSub_Rn_Prefix        // branch if not
+  add   x21, x21, #1                                  // skip the space
+  b     .Instruction_Assemble_AddSub_Rn               // check the next character
+.Instruction_Assemble_AddSub_Rn_Prefix:
+  cmp   w9, #'x'                                      // 64-bit register?
+  b.ne  .Instruction_Assemble_Error                   // branch if not
+  add   x21, x21, #1                                  // skip the register prefix
+  mov   x13, #0                                       // Rn number
+.Instruction_Assemble_AddSub_Rn_Digits:
+  cmp   x21, x22                                      // check the operands
+  b.hs  .Instruction_Assemble_AddSub_Rn_Done          // branch when done
+  ldrb  w9, [x21]                                     // load a digit
+  cmp   w9, #'0'                                      // digit range?
+  b.lo  .Instruction_Assemble_AddSub_Rn_Done          // branch if below
+  cmp   w9, #'9'                                      // digit range?
+  b.hi  .Instruction_Assemble_AddSub_Rn_Done          // branch if above
+  sub   w9, w9, #'0'                                  // digit value
+  mov   w10, #10                                      // decimal base
+  mul   w13, w13, w10                                 // shift the register number
+  add   w13, w13, w9                                  // include the digit
+  add   x21, x21, #1                                  // advance the cursor
+  b     .Instruction_Assemble_AddSub_Rn_Digits        // parse the next digit
+.Instruction_Assemble_AddSub_Rn_Done:
+  cmp   w13, #30                                      // check the register number
+  b.hi  .Instruction_Assemble_Error                   // branch if out of range
+.Instruction_Assemble_AddSub_Comma2:
+  cmp   x21, x22                                      // check the operands
+  b.hs  .Instruction_Assemble_Error                   // branch if empty
+  ldrb  w9, [x21]                                     // load the character
+  cmp   w9, #' '                                      // leading space?
+  b.ne  .Instruction_Assemble_AddSub_Comma2_Char      // branch if not
+  add   x21, x21, #1                                  // skip the space
+  b     .Instruction_Assemble_AddSub_Comma2           // continue
+.Instruction_Assemble_AddSub_Comma2_Char:
+  cmp   w9, #','                                      // comma?
+  b.ne  .Instruction_Assemble_Error                   // branch if not
+  add   x21, x21, #1                                  // skip the separator
+.Instruction_Assemble_AddSub_Imm:
+  cmp   x21, x22                                      // check the operands
+  b.hs  .Instruction_Assemble_Error                   // branch if empty
+  ldrb  w9, [x21]                                     // load the character
+  cmp   w9, #' '                                      // leading space?
+  b.ne  .Instruction_Assemble_AddSub_Hash             // branch if not
+  add   x21, x21, #1                                  // skip the space
+  b     .Instruction_Assemble_AddSub_Imm              // continue
+.Instruction_Assemble_AddSub_Hash:
+  cmp   w9, #'#'                                      // immediate marker?
+  b.ne  .Instruction_Assemble_Error                   // branch if not
+  add   x0, x21, #1                                   // immediate text
+  sub   x1, x22, x0                                   // immediate length
+  bl    _Expression_Evaluate                          // evaluate the immediate
+  cbnz  x1, .Instruction_Assemble_Error               // branch on error
+  cmp   x0, #0x1000                                   // 12-bit immediate
+  b.hs  .Instruction_Assemble_Error                   // branch if out of range
+  lsl   w14, w14, #16                                 // place opcode
+  lsl   x10, x0, #10                                  // place imm12
+  lsl   x11, x13, #5                                  // place Rn
+  orr   x10, x10, x11                                 // include Rn
+  orr   x10, x10, x24                                 // include Rd
+  orr   x0, x14, x10                                  // encode the instruction
+  mov   x1, #0                                        // report success
+  mov   x2, #INSTRUCTION_SIZE                         // instruction size
+  b     .Instruction_Assemble_Epilogue
+
 .Instruction_Assemble_Branch:
   cmp   x20, #1                                       // "b" has one character?
   b.ne  .Instruction_Assemble_Branch_Bl               // branch if not
@@ -290,6 +423,10 @@ mnemonic_sev:
   .ascii "sev"                                        // sev mnemonic
 mnemonic_mov:
   .ascii "mov"                                        // mov mnemonic
+mnemonic_add:
+  .ascii "add"                                        // add mnemonic
+mnemonic_sub:
+  .ascii "sub"                                        // sub mnemonic
 mnemonic_b:
   .ascii "b"                                          // b mnemonic
 mnemonic_bl:
