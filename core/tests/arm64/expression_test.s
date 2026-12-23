@@ -12,7 +12,7 @@
 
 .arch armv8-a                                         // target ARMv8-A
 
-.equ TEST_CASE_COUNT, 12                              // number of test cases
+.equ TEST_CASE_COUNT, 13                              // number of test cases
 .equ TEST_CASE_SIZE, 32                               // test case entry size
 
 /**
@@ -55,12 +55,14 @@ _Expression_Test_Start:
   ldr   x0, [x19]                                     // expression address
   ldr   x1, [x19, #8]                                 // expression length
   bl    _Expression_Evaluate                          // evaluate it
+  ldr   x9, [x19, #24]                                 // expected status
+  cmp   x1, x9                                        // compare the status
+  b.ne  .Expression_Test_Start_Failed                  // branch on mismatch
+  cbnz  x1, .Expression_Test_Start_Next                 // skip the value on error
   ldr   x9, [x19, #16]                                // expected value
   cmp   x0, x9                                        // compare the value
   b.ne  .Expression_Test_Start_Failed                 // branch on mismatch
-  ldr   x9, [x19, #24]                                // expected status
-  cmp   x1, x9                                        // compare the status
-  b.ne  .Expression_Test_Start_Failed                 // branch on mismatch
+.Expression_Test_Start_Next:
   add   x21, x21, #1                                  // count the case
   add   x19, x19, #TEST_CASE_SIZE                     // next case
   sub   x20, x20, #1                                  // count the case
@@ -104,6 +106,8 @@ expr_11:
   .ascii "alpha*beta"                                 // symbol multiplication
 expr_12:
   .ascii "unknown"                                    // undefined symbol
+expr_13:
+  .ascii " 5"                                         // leading space
 name_alpha:
   .ascii "alpha"                                      // alpha name
 name_beta:
@@ -124,3 +128,4 @@ test_cases:
   .quad expr_10, 12, 25, 0                            // alpha+beta*2
   .quad expr_11, 10, 50, 0                            // alpha*beta
   .quad expr_12, 7, 0, 1                              // unknown
+  .quad expr_13, 2, 5, 0                              // leading space
