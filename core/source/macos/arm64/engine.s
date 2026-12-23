@@ -245,13 +245,13 @@ _Engine_Assemble_Line:
   b     .Engine_Assemble_Line_Success                 // done
 .Engine_Assemble_Line_Check_Align:
   cmp   x22, #5                                       // five-character directive?
-  b.ne  .Engine_Assemble_Line_Instruction             // branch if not
+  b.ne  .Engine_Assemble_Line_Check_Include           // branch if not
   mov   x0, x21                                       // name address
   adrp  x1, dir_align@PAGE                            // directive page
   add   x1, x1, dir_align@PAGEOFF                     // directive address
   mov   x2, #5                                        // name length
   bl    _Memory_Compare                               // compare the names
-  cbnz  x0, .Engine_Assemble_Line_Instruction         // branch if it does not match
+  cbnz  x0, .Engine_Assemble_Line_Check_Include       // branch if it does not match
   mov   x0, x19                                       // expression text
   sub   x1, x20, x19                                  // expression length
   bl    _Expression_Evaluate                          // evaluate the boundary
@@ -368,6 +368,102 @@ _Engine_Assemble_Line:
 .Engine_Assemble_Line_Success:
   mov   x0, #0                                        // report success
   b     .Engine_Assemble_Line_Epilogue
+  .Engine_Assemble_Line_Check_Include:
+  cmp   x22, #7                                       // seven-character directive?
+  b.ne  .Engine_Assemble_Line_Instruction             // branch if not
+  mov   x0, x21                                       // name address
+  adrp  x1, dir_include@PAGE                          // directive page
+  add   x1, x1, dir_include@PAGEOFF                   // directive address
+  mov   x2, #7                                        // name length
+  bl    _Memory_Compare                               // compare the names
+  cbnz  x0, .Engine_Assemble_Line_Instruction         // branch if it does not match
+  // parse the quoted filename
+  bl    .Engine_Assemble_Line_Skip_Include_Spaces     // skip spaces
+  cmp   x19, x20                                      // check for the end
+  b.hs  .Engine_Assemble_Line_Error                   // branch if missing
+  ldrb  w9, [x19]                                     // load the character
+  cmp   w9, #'"'                                      // opening quote?
+  b.ne  .Engine_Assemble_Line_Error                   // branch if not
+  add   x19, x19, #1                                  // skip the quote
+  mov   x21, x19                                      // filename start
+.Engine_Assemble_Line_Include_Scan:
+  cmp   x19, x20                                      // check for the end
+  b.hs  .Engine_Assemble_Line_Error                   // branch if unterminated
+  ldrb  w9, [x19]                                     // load the character
+  cmp   w9, #'"'                                      // closing quote?
+  b.eq  .Engine_Assemble_Line_Include_Found           // branch if it is
+  add   x19, x19, #1                                  // advance the cursor
+  b     .Engine_Assemble_Line_Include_Scan            // scan the next character
+.Engine_Assemble_Line_Include_Found:
+  sub   x22, x19, x21                                 // filename length
+  add   x19, x19, #1                                  // skip the closing quote
+  // allocate a null-terminated filename buffer
+  add   x0, x22, #1                                   // filename length plus terminator
+  bl    _Memory_Allocate                              // allocate the buffer
+  cbz   x0, .Engine_Assemble_Line_Error               // branch on error
+  mov   x23, x0                                       // keep the buffer
+  mov   x0, x23                                       // destination
+  mov   x1, x21                                       // source
+  mov   x2, x22                                       // byte count
+  bl    _Memory_Copy                                  // copy the filename
+  strb  wzr, [x23, x22]                               // terminate the filename
+  // read the file
+  mov   x0, x23                                       // filename
+  mov   x1, #0                                        // read-only
+  mov   x2, #0                                        // no mode
+  bl    _Runtime_Open                                 // open the file
+  mvn   x9, xzr                                       // failure sentinel
+  cmp   x0, x9                                        // check the descriptor
+  b.eq  .Engine_Assemble_Line_Error                   // branch if missing
+  mov   x24, x0                                       // keep the descriptor
+  mov   x0, x24                                       // file descriptor
+  mov   x1, #0                                        // offset
+  mov   x2, #2                                        // whence: end of file
+  bl    _Runtime_Lseek                                // measure the file
+  mvn   x9, xzr                                       // failure sentinel
+  cmp   x0, x9                                        // check the result
+  b.eq  .Engine_Assemble_Line_Error                   // branch on error
+  mov   x21, x0                                       // keep the file size
+  mov   x0, x24                                       // file descriptor
+  mov   x1, #0                                        // offset
+  mov   x2, #0                                        // whence: start of file
+  bl    _Runtime_Lseek                                // rewind the file
+  mvn   x9, xzr                                       // failure sentinel
+  cmp   x0, x9                                        // check the result
+  b.eq  .Engine_Assemble_Line_Error                   // branch on error
+  add   x0, x21, #1                                   // text length with terminator
+  bl    _Memory_Allocate                              // allocate the text buffer
+  cbz   x0, .Engine_Assemble_Line_Error               // branch on error
+  mov   x19, x0                                       // keep the text buffer
+  add   x9, x19, x21                                  // terminator position
+  strb  wzr, [x9]                                     // terminate the text
+  mov   x0, x24                                       // file descriptor
+  mov   x1, x19                                       // text buffer
+  mov   x2, x21                                       // file size
+  bl    _Runtime_Read                                 // read the source
+  cmp   x0, x21                                       // check the byte count
+  b.ne  .Engine_Assemble_Line_Error                   // branch on error
+  mov   x0, x24                                       // file descriptor
+  bl    _Runtime_Close                                // close the file
+  mov   x0, x19                                       // text buffer
+  mov   x1, x21                                       // text length
+  bl    _Engine_Assemble_Text                         // assemble the included text
+  cbnz  x0, .Engine_Assemble_Line_Error               // branch on error
+  b     .Engine_Assemble_Line_Success                 // done
+.Engine_Assemble_Line_Skip_Include_Spaces:
+  cmp   x19, x20                                      // check for the end
+  b.hs  .Engine_Assemble_Line_Skip_Include_Spaces_Done // branch at the end
+  ldrb  w9, [x19]                                     // load the character
+  cmp   w9, #' '                                      // space?
+  b.eq  .Engine_Assemble_Line_Skip_Include_Spaces_Advance // branch if it is
+  cmp   w9, #9                                        // tab?
+  b.ne  .Engine_Assemble_Line_Skip_Include_Spaces_Done // branch if not
+.Engine_Assemble_Line_Skip_Include_Spaces_Advance:
+  add   x19, x19, #1                                  // advance the cursor
+  b     .Engine_Assemble_Line_Skip_Include_Spaces     // skip the next character
+.Engine_Assemble_Line_Skip_Include_Spaces_Done:
+  ret                                                 // return to caller
+
 .Engine_Assemble_Line_Instruction:
   mov   x0, x21                                       // mnemonic address
   mov   x1, x22                                       // mnemonic length
@@ -475,6 +571,8 @@ dir_org:
   .ascii "org"                                        // address directive
 dir_align:
   .ascii "align"                                      // alignment directive
+dir_include:
+  .ascii "include"                                    // include directive
 
 /**
  * Uninitialized global data.
