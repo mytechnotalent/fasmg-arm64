@@ -27,6 +27,13 @@
 .equ CBZ_WORD, 0xB4000081                             // expected cbz word
 .equ CBNZ_WORD, 0xB5000082                            // expected cbnz word
 .equ CBZ_OPERANDS_LENGTH, 9                           // "x1, 0x110" length
+.equ ADRP_WORD, 0xB0000000                            // expected adrp word
+.equ ADRP_OPERANDS_LENGTH, 10                         // "x0, 0x1000" length
+.equ LDR_WORD, 0xF9400420                             // expected ldr word
+.equ STR_WORD, 0xF9000420                             // expected str word
+.equ LDRB_WORD, 0x38626823                            // expected ldrb word
+.equ LDR_OPERANDS_LENGTH, 12                          // "x0, [x1, #8]" length
+.equ LDRB_OPERANDS_LENGTH, 12                         // "w3, [x1, x2]" length
 .equ SUB_OPERANDS_LENGTH, 10                          // "x1, x1, #4" length
 .equ B_WORD, 0x14000004                               // expected b word
 .equ BL_WORD, 0x94000004                              // expected bl word
@@ -226,6 +233,66 @@ _Instruction_Test_Start:
   movk  w9, #((CBNZ_WORD >> 16) & 0xFFFF), lsl 16     // expected high half
   cmp   w0, w9                                        // compare the encodings
   b.ne  .Instruction_Test_Start_Failed                // branch on mismatch
+.Instruction_Test_Start_Adrp:
+  mov   x23, #14                                      // failure stage
+  adrp  x0, name_adrp@PAGE                            // mnemonic page
+  add   x0, x0, name_adrp@PAGEOFF                     // mnemonic address
+  mov   x1, #4                                        // mnemonic length
+  adrp  x2, adrp_operands@PAGE                        // operands page
+  add   x2, x2, adrp_operands@PAGEOFF                 // operands address
+  add   x3, x2, #ADRP_OPERANDS_LENGTH                 // operands end
+  mov   x4, #0                                        // address
+  bl    _Instruction_Assemble                         // encode the instruction
+  cbnz  x1, .Instruction_Test_Start_Failed            // branch on error
+  movz  w9, #(ADRP_WORD & 0xFFFF)                     // expected low half
+  movk  w9, #((ADRP_WORD >> 16) & 0xFFFF), lsl 16     // expected high half
+  cmp   w0, w9                                        // compare the encodings
+  b.ne  .Instruction_Test_Start_Failed                // branch on mismatch
+.Instruction_Test_Start_Ldr:
+  mov   x23, #15                                      // failure stage
+  adrp  x0, name_ldr@PAGE                             // mnemonic page
+  add   x0, x0, name_ldr@PAGEOFF                      // mnemonic address
+  mov   x1, #3                                        // mnemonic length
+  adrp  x2, ldr_operands@PAGE                         // operands page
+  add   x2, x2, ldr_operands@PAGEOFF                  // operands address
+  add   x3, x2, #LDR_OPERANDS_LENGTH                  // operands end
+  mov   x4, #0                                        // address
+  bl    _Instruction_Assemble                         // encode the instruction
+  cbnz  x1, .Instruction_Test_Start_Failed            // branch on error
+  movz  w9, #(LDR_WORD & 0xFFFF)                      // expected low half
+  movk  w9, #((LDR_WORD >> 16) & 0xFFFF), lsl 16      // expected high half
+  cmp   w0, w9                                        // compare the encodings
+  b.ne  .Instruction_Test_Start_Failed                // branch on mismatch
+.Instruction_Test_Start_Str:
+  mov   x23, #16                                      // failure stage
+  adrp  x0, name_str@PAGE                             // mnemonic page
+  add   x0, x0, name_str@PAGEOFF                      // mnemonic address
+  mov   x1, #3                                        // mnemonic length
+  adrp  x2, str_operands@PAGE                         // operands page
+  add   x2, x2, str_operands@PAGEOFF                  // operands address
+  add   x3, x2, #LDR_OPERANDS_LENGTH                  // operands end
+  mov   x4, #0                                        // address
+  bl    _Instruction_Assemble                         // encode the instruction
+  cbnz  x1, .Instruction_Test_Start_Failed            // branch on error
+  movz  w9, #(STR_WORD & 0xFFFF)                      // expected low half
+  movk  w9, #((STR_WORD >> 16) & 0xFFFF), lsl 16      // expected high half
+  cmp   w0, w9                                        // compare the encodings
+  b.ne  .Instruction_Test_Start_Failed                // branch on mismatch
+.Instruction_Test_Start_Ldrb:
+  mov   x23, #17                                      // failure stage
+  adrp  x0, name_ldrb@PAGE                            // mnemonic page
+  add   x0, x0, name_ldrb@PAGEOFF                     // mnemonic address
+  mov   x1, #4                                        // mnemonic length
+  adrp  x2, ldrb_operands@PAGE                        // operands page
+  add   x2, x2, ldrb_operands@PAGEOFF                 // operands address
+  add   x3, x2, #LDRB_OPERANDS_LENGTH                 // operands end
+  mov   x4, #0                                        // address
+  bl    _Instruction_Assemble                         // encode the instruction
+  cbnz  x1, .Instruction_Test_Start_Failed            // branch on error
+  movz  w9, #(LDRB_WORD & 0xFFFF)                     // expected low half
+  movk  w9, #((LDRB_WORD >> 16) & 0xFFFF), lsl 16     // expected high half
+  cmp   w0, w9                                        // compare the encodings
+  b.ne  .Instruction_Test_Start_Failed                // branch on mismatch
 .Instruction_Test_Start_Unknown:
   mov   x23, #4                                       // failure stage
   adrp  x0, name_bogus@PAGE                           // mnemonic page
@@ -278,6 +345,14 @@ cbz_operands:
   .ascii "x1, 0x110"                                  // cbz operands
 cbnz_operands:
   .ascii "x2, 0x110"                                  // cbnz operands
+adrp_operands:
+  .ascii "x0, 0x1000"                                 // adrp operands
+ldr_operands:
+  .ascii "x0, [x1, #8]"                               // ldr operands
+str_operands:
+  .ascii "x0, [x1, #8]"                               // str operands
+ldrb_operands:
+  .ascii "w3, [x1, x2]"                               // ldrb operands
 name_add:
   .ascii "add"                                        // add mnemonic
 name_sub:
@@ -286,6 +361,14 @@ name_cbz:
   .ascii "cbz"                                        // cbz mnemonic
 name_cbnz:
   .ascii "cbnz"                                       // cbnz mnemonic
+name_adrp:
+  .ascii "adrp"                                       // adrp mnemonic
+name_ldr:
+  .ascii "ldr"                                        // ldr mnemonic
+name_str:
+  .ascii "str"                                        // str mnemonic
+name_ldrb:
+  .ascii "ldrb"                                       // ldrb mnemonic
 name_bogus:
   .ascii "bogus"                                      // unknown mnemonic
 svc_operands:
