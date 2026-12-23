@@ -126,13 +126,19 @@ _Engine_Assemble_Line:
   sub   x22, x19, x21                                 // name length
   cbz   x22, .Engine_Assemble_Line_Error              // branch if there is no name
   bl    engine_skip_spaces                            // skip spaces
+  mov   x0, x21                                       // name address
+  mov   x1, x22                                       // name length
+  mov   x2, x19                                       // line cursor
+  mov   x3, x20                                       // line end
+  bl    engine_condition_line                         // handle conditional directives
+  cbnz  x0, .Engine_Assemble_Line_Success             // branch if handled
   cmp   x19, x20                                      // check for the end
-  b.hs  .Engine_Assemble_Line_Error                   // branch if the line is incomplete
+  bhs   .Engine_Assemble_Line_Error                   // branch if the line is incomplete
   ldrb  w9, [x19]                                     // load the character
   cmp   w9, #'='                                      // assignment?
-  b.eq  .Engine_Assemble_Line_Equ                     // branch if it is
+  beq   .Engine_Assemble_Line_Equ                     // branch if it is
   cmp   w9, #':'                                      // label?
-  b.eq  .Engine_Assemble_Line_Label                   // branch if it is
+  beq   .Engine_Assemble_Line_Label                   // branch if it is
   b     .Engine_Assemble_Line_Directive               // otherwise a directive
 .Engine_Assemble_Line_Equ:
   add   x19, x19, #1                                  // skip the equals sign
@@ -469,3 +475,259 @@ _Engine_Assemble_Text:
   ldp   x19, x20, [sp, #16]                           // restore callee-saved registers
   ldp   x29, x30, [sp], #64                           // restore frame pointer and link register
   ret                                                 // return to caller
+
+
+// @brief Matches a symbol name against a directive.
+engine_match_name:
+engine_match_name_Prologue:
+  stp   x29, x30, [sp, #-16]!                         // save frame pointer and link register
+  mov   x29, sp                                       // set frame pointer
+  cmp   x1, x3                                        // compare the lengths
+  b.ne  engine_match_name_No                          // branch if they differ
+  mov   x9, x0                                        // keep the name
+  mov   x10, x1                                       // keep the length
+  mov   x0, x9                                        // name address
+  mov   x1, x2                                        // literal address
+  mov   x2, x10                                       // name length
+  bl    _Memory_Compare                               // compare the bytes
+  cbz   x0, engine_match_name_Yes                     // branch if equal
+engine_match_name_No:
+  mov   x0, #0                                        // report no match
+  b     engine_match_name_Done                        // return
+engine_match_name_Yes:
+  mov   x0, #1                                        // report a match
+engine_match_name_Done:
+  ldp   x29, x30, [sp], #16                           // restore frame pointer and link register
+  ret                                                 // return to caller
+
+; @brief   Returns whether assembly is currently skipping.
+;
+; @retval  x0  one when skipping, zero otherwise
+engine_condition_skipping:
+  adrp  x9, engine_condition_depth@PAGE
+  add   x9, x9, engine_condition_depth@PAGEOFF
+  ldr   x10, [x9]
+  cbz   x10, engine_condition_skipping_Active
+  adrp  x11, engine_condition_stack@PAGE
+  add   x11, x11, engine_condition_stack@PAGEOFF
+  sub   x12, x10, #1
+  ldrb  w13, [x11, x12]
+  cbz   w13, engine_condition_skipping_Active
+  mov   x0, #1
+  ret
+engine_condition_skipping_Active:
+  mov   x0, #0
+  ret
+
+; @brief   Pushes a condition state.
+;
+; @param   x0  state
+; @retval  None
+engine_condition_push:
+  adrp  x9, engine_condition_depth@PAGE
+  add   x9, x9, engine_condition_depth@PAGEOFF
+  ldr   x10, [x9]
+  cmp   x10, #256
+  b.hs  engine_condition_push_Done
+  adrp  x11, engine_condition_stack@PAGE
+  add   x11, x11, engine_condition_stack@PAGEOFF
+  strb  w0, [x11, x10]
+  add   x10, x10, #1
+  str   x10, [x9]
+engine_condition_push_Done:
+  ret
+
+; @brief   Pops a condition state.
+;
+; @retval  x0  state, or -1 when the stack is empty
+engine_condition_pop:
+  adrp  x9, engine_condition_depth@PAGE
+  add   x9, x9, engine_condition_depth@PAGEOFF
+  ldr   x10, [x9]
+  cbz   x10, engine_condition_pop_Empty
+  sub   x10, x10, #1
+  str   x10, [x9]
+  adrp  x11, engine_condition_stack@PAGE
+  add   x11, x11, engine_condition_stack@PAGEOFF
+  ldrb  w0, [x11, x10]
+  ret
+engine_condition_pop_Empty:
+  mvn   x0, xzr
+  ret
+
+; @brief   Reads the top condition state.
+;
+; @retval  x0  state, or -1 when the stack is empty
+engine_condition_top:
+  adrp  x9, engine_condition_depth@PAGE
+  add   x9, x9, engine_condition_depth@PAGEOFF
+  ldr   x10, [x9]
+  cbz   x10, engine_condition_top_Empty
+  sub   x10, x10, #1
+  adrp  x11, engine_condition_stack@PAGE
+  add   x11, x11, engine_condition_stack@PAGEOFF
+  ldrb  w0, [x11, x10]
+  ret
+engine_condition_top_Empty:
+  mvn   x0, xzr
+  ret
+
+; @brief   Replaces the top condition state.
+;
+; @param   x0  state
+; @retval  None
+engine_condition_set:
+  adrp  x9, engine_condition_depth@PAGE
+  add   x9, x9, engine_condition_depth@PAGEOFF
+  ldr   x10, [x9]
+  cbz   x10, engine_condition_set_Done
+  sub   x10, x10, #1
+  adrp  x11, engine_condition_stack@PAGE
+  add   x11, x11, engine_condition_stack@PAGEOFF
+  strb  w0, [x11, x10]
+engine_condition_set_Done:
+  ret
+
+; @brief   Handles conditional directives for one line.
+;
+; @param   x0  name address
+; @param   x1  name length
+; @param   x2  line cursor
+; @param   x3  line end
+; @retval  x0  one when the line was handled, zero otherwise
+engine_condition_line:
+engine_condition_line_Prologue:
+  stp   x29, x30, [sp, #-64]!
+  mov   x29, sp
+  stp   x19, x20, [sp, #16]
+  stp   x21, x22, [sp, #32]
+  stp   x23, x24, [sp, #48]
+  mov   x19, x0
+  mov   x20, x1
+  mov   x21, x2
+  mov   x22, x3
+  mov   x23, #0
+  mov   x0, x19
+  mov   x1, x20
+  adrp  x2, dir_if@PAGE
+  add   x2, x2, dir_if@PAGEOFF
+  mov   x3, #2
+  bl    engine_match_name
+  cbnz  x0, engine_condition_line_If
+  mov   x0, x19
+  mov   x1, x20
+  adrp  x2, dir_else@PAGE
+  add   x2, x2, dir_else@PAGEOFF
+  mov   x3, #4
+  bl    engine_match_name
+  cbnz  x0, engine_condition_line_Else
+  mov   x0, x19
+  mov   x1, x20
+  adrp  x2, dir_end@PAGE
+  add   x2, x2, dir_end@PAGEOFF
+  mov   x3, #3
+  bl    engine_match_name
+  cbnz  x0, engine_condition_line_End
+  b     engine_condition_line_Matched
+engine_condition_line_If:
+  mov   x23, #1
+  b     engine_condition_line_Matched
+engine_condition_line_Else:
+  mov   x23, #2
+  b     engine_condition_line_Matched
+engine_condition_line_End:
+  mov   x23, #3
+engine_condition_line_Matched:
+  bl    engine_condition_skipping
+  cbnz  x0, engine_condition_line_Skipping
+  cbz   x23, engine_condition_line_Not_Handled
+  cmp   x23, #1
+  b.eq  engine_condition_line_Active_If
+  cmp   x23, #2
+  b.eq  engine_condition_line_Active_Else
+  b     engine_condition_line_Active_End
+engine_condition_line_Skipping:
+  cmp   x23, #1
+  b.eq  engine_condition_line_Skip_If
+  cmp   x23, #2
+  b.eq  engine_condition_line_Skip_Else
+  cmp   x23, #3
+  b.eq  engine_condition_line_Skip_End
+  b     engine_condition_line_Handled
+engine_condition_line_Active_If:
+  cmp   x21, x22
+  b.hs  engine_condition_line_Active_If_False
+  mov   x0, x21
+  sub   x1, x22, x21
+  bl    _Expression_Evaluate
+  cbnz  x1, engine_condition_line_Handled
+  cbz   x0, engine_condition_line_Active_If_False
+  mov   x0, #0
+  b     engine_condition_line_Active_If_Push
+engine_condition_line_Active_If_False:
+  mov   x0, #1
+engine_condition_line_Active_If_Push:
+  bl    engine_condition_push
+  b     engine_condition_line_Handled
+engine_condition_line_Skip_If:
+  mov   x0, #2
+  bl    engine_condition_push
+  b     engine_condition_line_Handled
+engine_condition_line_Active_Else:
+  bl    engine_condition_top
+  mvn   x1, xzr
+  cmp   x0, x1
+  b.eq  engine_condition_line_Handled
+  cbz   x0, engine_condition_line_Active_Else_Deactivate
+  cmp   x0, #1
+  b.ne  engine_condition_line_Handled
+  mov   x0, #0
+  bl    engine_condition_set
+  b     engine_condition_line_Handled
+engine_condition_line_Active_Else_Deactivate:
+  mov   x0, #2
+  bl    engine_condition_set
+  b     engine_condition_line_Handled
+engine_condition_line_Skip_Else:
+  bl    engine_condition_top
+  mvn   x1, xzr
+  cmp   x0, x1
+  b.eq  engine_condition_line_Handled
+  cmp   x0, #1
+  b.ne  engine_condition_line_Handled
+  mov   x0, #0
+  bl    engine_condition_set
+  b     engine_condition_line_Handled
+engine_condition_line_Active_End:
+engine_condition_line_Skip_End:
+  bl    engine_condition_pop
+  mvn   x1, xzr
+  cmp   x0, x1
+  b.eq  engine_condition_line_Handled
+  b     engine_condition_line_Handled
+engine_condition_line_Not_Handled:
+  mov   x0, #0
+  b     engine_condition_line_Epilogue
+engine_condition_line_Handled:
+  mov   x0, #1
+engine_condition_line_Epilogue:
+  ldp   x23, x24, [sp, #48]
+  ldp   x21, x22, [sp, #32]
+  ldp   x19, x20, [sp, #16]
+  ldp   x29, x30, [sp], #64
+  ret
+
+.section __DATA,__data
+dir_if:
+  .ascii "if"
+dir_else:
+  .ascii "else"
+dir_end:
+  .ascii "end"
+
+.section __DATA,__bss
+.p2align 3
+engine_condition_depth:
+  .zero 8
+engine_condition_stack:
+  .zero 256
