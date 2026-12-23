@@ -53,6 +53,7 @@ run engine_test _Engine_Test_Start
 run address_test _Address_Test_Start
 run instruction_test _Instruction_Test_Start
 run macro_expand_test _Macro_Expand_Test_Start
+run macro_engine_test _Macro_Engine_Test_Start
 run reader_test _Reader_Test_Start
 run reader_cache_test _Reader_Test_Start
 

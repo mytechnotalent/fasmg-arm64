@@ -15,6 +15,13 @@
 .equ SYMBOL_TYPE, 0                                   // symbol type field
 .equ SYMBOL_VALUE, 8                                  // symbol value field
 
+.equ MACRO_DESC_COUNT, 0                              // parameter count field
+.equ MACRO_DESC_BODY, 8                               // body pointer field
+.equ MACRO_DESC_PARAMS, 16                            // parameter array field
+.equ MACRO_DESC_HEADER, 24                            // descriptor header size
+.equ MACRO_PARAM_ENTRY, 16                            // parameter entry size
+.equ MACRO_MAX_PARAMS, 16                             // maximum parameters
+
 /**
  * Initialize the .text section.
  * The .text section contains executable code.
@@ -490,6 +497,20 @@ engine_macro_table:
   .zero 8                                             // macro table
 engine_macro_depth:
   .zero 8                                             // macro recursion depth
+engine_expansion:
+  .zero 8                                             // expansion buffer
+engine_expansion_used:
+  .zero 8                                             // expansion length
+engine_expansion_capacity:
+  .zero 8                                             // expansion capacity
+engine_expansion_src:
+  .zero 8                                             // current expansion source
+engine_expansion_src_len:
+  .zero 8                                             // current expansion length
+engine_macro_list:
+  .zero 1536
+engine_macro_count:
+  .zero 8                                             // macro count
 
 .section __TEXT,__text,regular,pure_instructions      // code section
 .p2align 2                                            // align to 4-byte boundary
@@ -930,74 +951,279 @@ engine_end_macro_line_Epilogue:
   ldp x29, x30, [sp], #48
   ret
 
-// @brief Defines a parameterless macro.
-// @param x0 name address
-// @param x1 name length
-// @param x2 body address
-// @param x3 body length
+// @brief Parses one comma-separated argument or parameter name.
+// @param x0 cursor
+// @param x1 line end
+// @retval x0 token start
+// @retval x1 token length
+// @retval x2 cursor after the token
+// @retval x3 zero on success, one when there is no token
+engine_macro_arg:
+  mov   x9, x0
+engine_macro_arg_Skip:
+  cmp   x9, x1
+  b.hs  engine_macro_arg_Empty
+  ldrb  w10, [x9]
+  cmp   w10, #' '
+  b.eq  engine_macro_arg_Advance
+  cmp   w10, #9
+  b.ne  engine_macro_arg_Start
+engine_macro_arg_Advance:
+  add   x9, x9, #1
+  b     engine_macro_arg_Skip
+engine_macro_arg_Start:
+  mov   x11, x9
+engine_macro_arg_Scan:
+  cmp   x9, x1
+  b.hs  engine_macro_arg_Trim
+  ldrb  w10, [x9]
+  cmp   w10, #','
+  b.eq  engine_macro_arg_Comma
+  add   x9, x9, #1
+  b     engine_macro_arg_Scan
+engine_macro_arg_Comma:
+  mov   x12, x9
+  add   x13, x9, #1
+  b     engine_macro_arg_Trim_Start
+engine_macro_arg_Trim:
+  mov   x12, x9
+  mov   x13, x9
+engine_macro_arg_Trim_Start:
+  cmp   x12, x11
+  b.ls  engine_macro_arg_Empty
+engine_macro_arg_Trim_Loop:
+  sub   x14, x12, #1
+  ldrb  w10, [x14]
+  cmp   w10, #' '
+  b.eq  engine_macro_arg_Trim_Back
+  cmp   w10, #9
+  b.ne  engine_macro_arg_Done
+engine_macro_arg_Trim_Back:
+  mov   x12, x14
+  cmp   x12, x11
+  b.hi  engine_macro_arg_Trim_Loop
+engine_macro_arg_Done:
+  sub   x1, x12, x11
+  mov   x0, x11
+  mov   x2, x13
+  mov   x3, #0
+  ret
+engine_macro_arg_Empty:
+  mov   x0, x9
+  mov   x1, #0
+  mov   x2, x9
+  mov   x3, #1
+  ret
+
+// @brief Appends bytes to the expansion buffer.
+// @param x0 source address
+// @param x1 source length
 // @retval x0 zero on success, one on error
-engine_macro_define:
-engine_macro_define_Prologue:
+engine_macro_append:
   stp   x29, x30, [sp, #-64]!
   mov   x29, sp
   stp   x19, x20, [sp, #16]
   stp   x21, x22, [sp, #32]
   stp   x23, x24, [sp, #48]
-  mov   x19, x0
-  mov   x20, x1
-  mov   x21, x2
-  mov   x22, x3
-  add   x0, x22, #1
+  mov   x19, x0                                       // source
+  mov   x20, x1                                       // length
+  adrp  x9, engine_expansion_used@PAGE
+  add   x9, x9, engine_expansion_used@PAGEOFF
+  ldr   x21, [x9]                                     // used
+  add   x0, x21, x20
+  add   x0, x0, #1
   bl    _Memory_Allocate
-  cbz   x0, engine_macro_define_Error
-  mov   x23, x0
-  mov   x2, #0
-engine_macro_define_Copy:
-  cmp   x2, x22
-  b.hs  engine_macro_define_Done
-  ldrb  w3, [x21, x2]
-  strb  w3, [x23, x2]
-  add   x2, x2, #1
-  b     engine_macro_define_Copy
-engine_macro_define_Done:
-  strb  wzr, [x23, x22]
-  adrp  x9, engine_macro_table@PAGE
-  add   x9, x9, engine_macro_table@PAGEOFF
-  ldr   x0, [x9]
+  cbz   x0, engine_macro_append_Error
+  mov   x22, x0                                       // new buffer
+  adrp  x9, engine_expansion@PAGE
+  add   x9, x9, engine_expansion@PAGEOFF
+  ldr   x23, [x9]                                     // old buffer
+  cbz   x23, engine_macro_append_CopyNew
+  mov   x0, x22
+  mov   x1, x23
+  mov   x2, x21
+  bl    _Memory_Copy
+engine_macro_append_CopyNew:
+  add   x0, x22, x21
   mov   x1, x19
   mov   x2, x20
-  mov   x3, x23
-  bl    _Map_Insert
+  bl    _Memory_Copy
+  add   x9, x22, x21
+  add   x10, x9, x20
+  strb  wzr, [x10]
+  adrp  x9, engine_expansion@PAGE
+  add   x9, x9, engine_expansion@PAGEOFF
+  str   x22, [x9]
+  adrp  x9, engine_expansion_used@PAGE
+  add   x9, x9, engine_expansion_used@PAGEOFF
+  add   x21, x21, x20
+  str   x21, [x9]
   mov   x0, #0
-  b     engine_macro_define_Epilogue
-engine_macro_define_Error:
+  b     engine_macro_append_Epilogue
+engine_macro_append_Error:
   mov   x0, #1
-engine_macro_define_Epilogue:
+engine_macro_append_Epilogue:
   ldp   x23, x24, [sp, #48]
   ldp   x21, x22, [sp, #32]
   ldp   x19, x20, [sp, #16]
   ldp   x29, x30, [sp], #64
   ret
 
-// @brief Finds a macro body.
+engine_macro_define:
+  stp   x29, x30, [sp, #-144]!
+  mov   x29, sp
+  stp   x19, x20, [sp, #16]
+  stp   x21, x22, [sp, #32]
+  stp   x23, x24, [sp, #48]
+  stp   x25, x26, [sp, #64]
+  stp   x27, x28, [sp, #80]
+  mov   x19, x0
+  mov   x20, x1
+  mov   x21, x2
+  mov   x22, x3
+  mov   x23, x4
+  mov   x24, x5
+  str   x19, [sp, #96]
+  str   x20, [sp, #104]
+  str   x21, [sp, #112]
+  str   x22, [sp, #120]
+  mov   x28, x4
+  mov   x25, #0
+  mov   x26, #0
+engine_macro_define_Count:
+  cmp   x23, x24
+  b.hs  engine_macro_define_Allocate
+  mov   x0, x23
+  mov   x1, x24
+  bl    engine_macro_arg
+  cbnz  x3, engine_macro_define_Allocate
+  add   x25, x25, #1
+  cmp   x25, #MACRO_MAX_PARAMS
+  b.hi  engine_macro_define_Error
+  add   x26, x26, x1
+  add   x26, x26, #1
+  mov   x23, x2
+  b     engine_macro_define_Count
+engine_macro_define_Allocate:
+  mov   x9, x25
+  lsl   x9, x9, #4
+  add   x0, x9, #MACRO_DESC_HEADER
+  add   x0, x0, x26
+  add   x0, x0, x22
+  add   x0, x0, #1
+  bl    _Memory_Allocate
+  cbz   x0, engine_macro_define_Error
+  mov   x27, x0
+  str   x25, [x27, #MACRO_DESC_COUNT]
+  add   x9, x27, #MACRO_DESC_HEADER
+  str   x9, [x27, #MACRO_DESC_PARAMS]
+  add   x20, x9, x25, lsl #4
+  add   x21, x20, x26
+  str   x21, [x27, #MACRO_DESC_BODY]
+  mov   x23, x28
+  mov   x19, #0
+engine_macro_define_Copy_Param:
+  cmp   x19, x25
+  b.hs  engine_macro_define_Copy_Body
+  mov   x0, x23
+  mov   x1, x24
+  bl    engine_macro_arg
+  cbnz  x3, engine_macro_define_Error
+  add   x12, x27, #MACRO_DESC_HEADER
+  add   x12, x12, x19, lsl #4
+  str   x20, [x12]
+  str   x1, [x12, #8]
+  mov   x15, x0
+  mov   x14, x1
+  mov   x16, x2
+  mov   x0, x20
+  mov   x1, x15
+  mov   x2, x14
+  bl    _Memory_Copy
+  add   x20, x20, x14
+  strb  wzr, [x20], #1
+  mov   x23, x16
+  add   x19, x19, #1
+  b     engine_macro_define_Copy_Param
+engine_macro_define_Copy_Body:
+  ldr   x1, [sp, #112]
+  ldr   x2, [sp, #120]
+  mov   x0, x21
+  bl    _Memory_Copy
+  add   x9, x21, x2
+  strb  wzr, [x9]
+  adrp  x9, engine_macro_count@PAGE
+  add   x9, x9, engine_macro_count@PAGEOFF
+  ldr   x10, [x9]
+  cmp   x10, #64
+  b.hs  engine_macro_define_Error
+  adrp  x11, engine_macro_list@PAGE
+  add   x11, x11, engine_macro_list@PAGEOFF
+  lsl   x12, x10, #3
+  add   x12, x12, x10, lsl #4                         // x12 = x10 * 24
+  add   x11, x11, x12
+  ldr   x1, [sp, #96]
+  ldr   x2, [sp, #104]
+  str   x1, [x11]                                     // name ptr
+  str   x2, [x11, #8]                                 // name len
+  str   x27, [x11, #16]                               // descriptor
+  add   x10, x10, #1
+  adrp  x9, engine_macro_count@PAGE
+  add   x9, x9, engine_macro_count@PAGEOFF
+  str   x10, [x9]
+  mov   x0, #0
+  b     engine_macro_define_Epilogue
+engine_macro_define_Error:
+  mov   x0, #1
+engine_macro_define_Epilogue:
+  ldp   x27, x28, [sp, #80]
+  ldp   x25, x26, [sp, #64]
+  ldp   x23, x24, [sp, #48]
+  ldp   x21, x22, [sp, #32]
+  ldp   x19, x20, [sp, #16]
+  ldp   x29, x30, [sp], #144
+  ret
+
+// @brief Finds a macro descriptor.
 // @param x0 name address
 // @param x1 name length
-// @retval x0 body address, or zero
+// @retval x0 descriptor address, or zero
+
+// @brief Finds a macro descriptor.
+// @param x0 name address
+// @param x1 name length
+// @retval x0 descriptor address, or zero
 engine_macro_find:
-engine_macro_find_Prologue:
   stp   x29, x30, [sp, #-32]!
   mov   x29, sp
   stp   x19, x20, [sp, #16]
-  adrp  x9, engine_macro_table@PAGE
-  add   x9, x9, engine_macro_table@PAGEOFF
-  ldr   x9, [x9]
-  cbz   x9, engine_macro_find_Absent
-  mov   x2, x1
-  mov   x1, x0
-  mov   x0, x9
-  bl    _Map_Find
-  cbnz  x2, engine_macro_find_Absent
+  mov   x19, x0                                       // name
+  mov   x20, x1                                       // name length
+  adrp  x9, engine_macro_count@PAGE
+  add   x9, x9, engine_macro_count@PAGEOFF
+  ldr   x10, [x9]                                     // count
+  mov   x11, #0                                       // index
+  adrp  x12, engine_macro_list@PAGE
+  add   x12, x12, engine_macro_list@PAGEOFF
+engine_macro_find_Loop:
+  cmp   x11, x10
+  b.hs  engine_macro_find_Absent
+  lsl   x9, x11, #3
+  add   x9, x9, x11, lsl #4                           // x9 = index * 24
+  add   x9, x12, x9
+  ldr   x0, [x9, #8]                                  // stored name length
+  cmp   x0, x20
+  b.ne  engine_macro_find_Next
+  ldr   x0, [x9]                                      // stored name ptr
+  mov   x1, x19
+  mov   x2, x20
+  bl    _Memory_Compare
+  cbnz  x0, engine_macro_find_Next
+  ldr   x0, [x9, #16]                                 // descriptor
   b     engine_macro_find_Epilogue
+engine_macro_find_Next:
+  add   x11, x11, #1
+  b     engine_macro_find_Loop
 engine_macro_find_Absent:
   mov   x0, #0
 engine_macro_find_Epilogue:
@@ -1009,6 +1235,7 @@ engine_macro_find_Epilogue:
 // @param x0 line start
 // @param x1 line length
 // @param x2 cursor after the line
+// @param x3 text end
 // @retval x0 zero on success, one on error
 // @retval x1 one when the line was handled
 // @retval x2 cursor after the handled text
@@ -1023,25 +1250,27 @@ engine_macro_line_Prologue:
   mov   x21, x2                                       // line end
   mov   x20, x3                                       // text end
   mov   x0, x19
-  mov   x1, x21                                       // line end
+  mov   x1, x21
   bl    engine_first_name
   mov   x22, x0
   mov   x23, x1
-  mov   x24, x2                                       // cursor after the name
-  // macro definition?
+  mov   x19, x2                                       // cursor after the name
   mov   x0, x22
+  mov   x1, x23
   mov   x1, x23
   adrp  x2, dir_macro@PAGE
   add   x2, x2, dir_macro@PAGEOFF
   mov   x3, #5
   bl    engine_match_name
   cbnz  x0, engine_macro_line_Definition
-  // macro invocation?
   mov   x0, x22
   mov   x1, x23
   bl    engine_macro_find
   cbz   x0, engine_macro_line_Not_Handled
-  mov   x24, x0
+  mov   x24, x0                                       // macro descriptor
+  ldr   x9, [x24, #MACRO_DESC_COUNT]
+  cbz   x9, engine_macro_line_Expand                  // parameterless macro
+  // parameterized macro invocation
   adrp  x9, engine_macro_depth@PAGE
   add   x9, x9, engine_macro_depth@PAGEOFF
   ldr   x10, [x9]
@@ -1049,14 +1278,119 @@ engine_macro_line_Prologue:
   b.hs  engine_macro_line_Error
   add   x10, x10, #1
   str   x10, [x9]
-  mov   x0, x24
+  adrp  x9, engine_expansion_used@PAGE
+  add   x9, x9, engine_expansion_used@PAGEOFF
+  str   xzr, [x9]
+  ldr   x11, [x24, #MACRO_DESC_BODY]
+  mov   x0, x11
+  bl    _String_Length
+  mov   x12, x0
+  adrp  x9, engine_expansion_src@PAGE
+  add   x9, x9, engine_expansion_src@PAGEOFF
+  str   x11, [x9]
+  adrp  x9, engine_expansion_src_len@PAGE
+  add   x9, x9, engine_expansion_src_len@PAGEOFF
+  str   x12, [x9]
+  mov   x23, #0                                       // parameter index
+  mov   x25, x21                                      // keep the line end
+engine_macro_line_Invoke_Loop:
+  ldr   x9, [x24, #MACRO_DESC_COUNT]
+  cmp   x23, x9
+  b.hs  engine_macro_line_Invoke_Assemble
+  mov   x0, x19
+  mov   x1, x25
+  bl    engine_macro_arg
+  cbnz  x3, engine_macro_line_Invoke_Error
+  mov   x15, x0                                       // argument start
+  mov   x16, x1                                       // argument length
+  mov   x17, x2                                       // cursor after the argument
+  ldr   x9, [x24, #MACRO_DESC_PARAMS]
+  add   x9, x9, x23, lsl #4
+  ldr   x0, [x9]                                      // parameter name
+  ldr   x1, [x9, #8]                                  // parameter length
+  adrp  x9, engine_expansion_src@PAGE
+  add   x9, x9, engine_expansion_src@PAGEOFF
+  ldr   x2, [x9]                                      // body start
+  adrp  x9, engine_expansion_src_len@PAGE
+  add   x9, x9, engine_expansion_src_len@PAGEOFF
+  ldr   x3, [x9]                                      // body length
+  add   x4, x15, x16                                  // argument end
+  mov   x5, x4
+  mov   x4, x15
+  bl    _Macro_Expand
+  cbnz  x2, engine_macro_line_Invoke_Error
+  // copy the expansion into a fresh heap buffer (replace, not append)
+  mov   x19, x0                                       // expansion source
+  mov   x20, x1                                       // expansion length
+  add   x0, x20, #1
+  bl    _Memory_Allocate
+  cbz   x0, engine_macro_line_Invoke_Error
+  mov   x22, x0                                       // new buffer
+  mov   x0, x22
+  mov   x1, x19
+  mov   x2, x20
+  bl    _Memory_Copy
+  add   x9, x22, x20
+  strb  wzr, [x9]
+  adrp  x9, engine_expansion@PAGE
+  add   x9, x9, engine_expansion@PAGEOFF
+  str   x22, [x9]
+  adrp  x9, engine_expansion_used@PAGE
+  add   x9, x9, engine_expansion_used@PAGEOFF
+  str   x20, [x9]
+  adrp  x9, engine_expansion_src@PAGE
+  add   x9, x9, engine_expansion_src@PAGEOFF
+  str   x22, [x9]
+  adrp  x9, engine_expansion_src_len@PAGE
+  add   x9, x9, engine_expansion_src_len@PAGEOFF
+  str   x20, [x9]
+  mov   x19, x17
+  add   x23, x23, #1
+  cmp   x23, #64
+  b.hs  engine_macro_line_Invoke_Error
+  b     engine_macro_line_Invoke_Loop
+engine_macro_line_Invoke_Assemble:
+  adrp  x9, engine_expansion@PAGE
+  add   x9, x9, engine_expansion@PAGEOFF
+  ldr   x0, [x9]
+  adrp  x9, engine_expansion_used@PAGE
+  add   x9, x9, engine_expansion_used@PAGEOFF
+  ldr   x1, [x9]
+  bl    _Engine_Assemble_Text
+  mov   x23, x0
+  adrp  x9, engine_macro_depth@PAGE
+  add   x9, x9, engine_macro_depth@PAGEOFF
+  ldr   x10, [x9]
+  sub   x10, x10, #1
+  str   x10, [x9]
+  cbnz  x23, engine_macro_line_Error
+  mov   x1, #1
+  mov   x2, x25
+  b     engine_macro_line_Epilogue
+engine_macro_line_Invoke_Error:
+  adrp  x9, engine_macro_depth@PAGE
+  add   x9, x9, engine_macro_depth@PAGEOFF
+  ldr   x10, [x9]
+  sub   x10, x10, #1
+  str   x10, [x9]
+  mov   x21, x25
+  b     engine_macro_line_Error
+engine_macro_line_Expand:
+  adrp  x9, engine_macro_depth@PAGE
+  add   x9, x9, engine_macro_depth@PAGEOFF
+  ldr   x10, [x9]
+  cmp   x10, #64
+  b.hs  engine_macro_line_Error
+  add   x10, x10, #1
+  str   x10, [x9]
+  ldr   x0, [x24, #MACRO_DESC_BODY]
   mov   x1, #0
 engine_macro_line_Measure:
   ldrb  w2, [x0, x1]
-  cbz   w2, engine_macro_line_Expand
+  cbz   w2, engine_macro_line_Expand_Ready
   add   x1, x1, #1
   b     engine_macro_line_Measure
-engine_macro_line_Expand:
+engine_macro_line_Expand_Ready:
   bl    _Engine_Assemble_Text
   adrp  x9, engine_macro_depth@PAGE
   add   x9, x9, engine_macro_depth@PAGEOFF
@@ -1068,13 +1402,15 @@ engine_macro_line_Expand:
   mov   x2, x21
   b     engine_macro_line_Epilogue
 engine_macro_line_Definition:
-  mov   x0, x24                                       // cursor after the name
-  mov   x1, x20
+  mov   x0, x19
+  mov   x1, x21
   bl    engine_first_name
   cbz   x1, engine_macro_line_Error
   mov   x22, x0
   mov   x23, x1
-  mov   x24, x21
+  mov   x25, x2                                       // parameter list start
+  mov   x26, x21                                      // parameter list end
+  mov   x24, x21                                      // body start
 engine_macro_line_Scan:
   cmp   x21, x20
   b.hs  engine_macro_line_Error
@@ -1088,13 +1424,12 @@ engine_macro_line_Scan_Nl:
   add   x9, x9, #1
   b     engine_macro_line_Scan_Nl
 engine_macro_line_Scan_Line:
-  mov   x19, x9                                       // keep the line end
-  mov   x0, x21                                       // line start
-  mov   x1, x19                                       // line end
-  bl    engine_end_macro_line                         // check for the end marker
-  cbnz  x0, engine_macro_line_Define                  // branch when found
-  add   x21, x19, #1                                  // next line start
-  b     engine_macro_line_Scan                        // scan the next line
+  mov   x19, x9
+  mov   x0, x21
+  mov   x1, x19
+  bl    engine_end_macro_line
+  cbnz  x0, engine_macro_line_Define
+  add   x21, x19, #1
   b     engine_macro_line_Scan
 engine_macro_line_Scan_Last:
   mov   x0, x21
@@ -1105,20 +1440,17 @@ engine_macro_line_Scan_Last:
 engine_macro_line_Define:
   mov   x2, x24
   sub   x3, x21, x24
-  add   x21, x19, #1                                  // cursor after the block
-  mov   x0, x22
-  mov   x1, x23
-  bl    engine_macro_define
-  cbnz  x0, engine_macro_line_Error
-  mov   x1, #1
-  mov   x2, x21
-  b     engine_macro_line_Epilogue
+  add   x21, x19, #1
+  b     engine_macro_line_Define_Finish
 engine_macro_line_Define_Last:
   mov   x2, x24
   sub   x3, x20, x24
   mov   x21, x20
+engine_macro_line_Define_Finish:
   mov   x0, x22
   mov   x1, x23
+  mov   x4, x25
+  mov   x5, x26
   bl    engine_macro_define
   cbnz  x0, engine_macro_line_Error
   mov   x1, #1
@@ -1133,7 +1465,6 @@ engine_macro_line_Error:
   mov   x1, #1
   mov   x2, x21
   b     engine_macro_line_Epilogue
-engine_macro_line_Return:
 engine_macro_line_Epilogue:
   ldp   x23, x24, [sp, #48]
   ldp   x21, x22, [sp, #32]

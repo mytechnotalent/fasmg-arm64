@@ -35,7 +35,8 @@ to 64-bit AArch64 and tested; the assembler engine itself is next.
 | Source/file caches (`core/source/macos/arm64/reader.s`) | native, tested, no macros |
 | Symbol table (`core/source/macos/arm64/symbol.s`) | native, tested, no macros |
 | Expression evaluator (`core/source/macos/arm64/expression.s`) | native, tested, resolves symbols |
-| Assembler engine (`core/source/macos/arm64/engine.s`) | native, tested, no macros |
+| Macro expansion (`core/source/macos/arm64/macro_expand.s`) | native, tested, no macros |
+| Assembler engine (`core/source/macos/arm64/engine.s`) | native, tested, no macros, parameterized macros |
 | fasmg engine core (`core/source/*.inc`) | not yet ported |
 | `fasmg.asm` entry point | not yet ported |
 
