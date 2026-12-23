@@ -221,7 +221,7 @@ _Engine_Assemble_Line:
   b     .Engine_Assemble_Line_Error                   // unknown directive
 .Engine_Assemble_Line_Check_Org:
   cmp   x22, #3                                       // three-character directive?
-  b.ne  .Engine_Assemble_Line_Error                   // branch if not
+  b.ne  .Engine_Assemble_Line_Check_Align             // branch if not
   mov   x0, x21                                       // name address
   adrp  x1, dir_org@PAGE                              // directive page
   add   x1, x1, dir_org@PAGEOFF                       // directive address
@@ -236,6 +236,30 @@ _Engine_Assemble_Line:
   add   x9, x9, engine_address@PAGEOFF                // address address
   str   x0, [x9]                                      // set the address
   b     .Engine_Assemble_Line_Success                 // done
+.Engine_Assemble_Line_Check_Align:
+  cmp   x22, #5                                       // five-character directive?
+  b.ne  .Engine_Assemble_Line_Error                   // branch if not
+  mov   x0, x21                                       // name address
+  adrp  x1, dir_align@PAGE                            // directive page
+  add   x1, x1, dir_align@PAGEOFF                     // directive address
+  mov   x2, #5                                        // name length
+  bl    _Memory_Compare                               // compare the names
+  cbnz  x0, .Engine_Assemble_Line_Error               // branch if it does not match
+  mov   x0, x19                                       // expression text
+  sub   x1, x20, x19                                  // expression length
+  bl    _Expression_Evaluate                          // evaluate the boundary
+  cbnz  x1, .Engine_Assemble_Line_Error               // branch on error
+  cbz   x0, .Engine_Assemble_Line_Error               // branch on a zero boundary
+  adrp  x9, engine_used@PAGE                          // used page
+  add   x9, x9, engine_used@PAGEOFF                   // used address
+  ldr   x10, [x9]                                     // used length
+  udiv  x11, x10, x0                                  // full boundary count
+  mul   x11, x11, x0                                  // aligned length
+  sub   x11, x10, x11                                 // misalignment
+  cbz   x11, .Engine_Assemble_Line_Success            // branch when aligned
+  sub   x0, x0, x11                                   // bytes to pad
+  mov   x23, #1                                       // element size
+  b     .Engine_Assemble_Line_Reserve_Bytes           // reserve the padding
 .Engine_Assemble_Line_Emit_Byte:
   mov   x23, #1                                       // element size
   b     .Engine_Assemble_Line_Emit
@@ -281,6 +305,7 @@ _Engine_Assemble_Line:
   bl    _Expression_Evaluate                          // evaluate the element count
   cbnz  x1, .Engine_Assemble_Line_Error               // branch on error
   mul   x0, x0, x23                                   // bytes to reserve
+.Engine_Assemble_Line_Reserve_Bytes:
   adrp  x9, engine_used@PAGE                          // used page
   add   x9, x9, engine_used@PAGEOFF                   // used address
   ldr   x10, [x9]                                     // used length
@@ -397,6 +422,8 @@ dir_rq:
   .ascii "rq"                                         // qword reserve directive
 dir_org:
   .ascii "org"                                        // address directive
+dir_align:
+  .ascii "align"                                      // alignment directive
 
 /**
  * Uninitialized global data.
