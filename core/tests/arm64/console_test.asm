@@ -42,6 +42,9 @@ SOURCE_FILE = 0                                       ; file source type
 SOURCE_MEMORY = 1                                     ; memory source type
 SOURCE_MACRO = 2                                      ; macro source type
 SOURCE_CALM = 3                                       ; CALM source type
+TRACE_ERROR_STACK = 1                                 ; stack trace flag
+TRACE_DISPLAY = 2                                     ; display trace flag
+SRCF_PREPROCESSED = 1                                 ; preprocessed source flag
 
 segment '__TEXT' readable executable notwritable      ; executable segment
 
@@ -50,6 +53,7 @@ section '__text' flags(TEXT_FLAGS) align 16           ; code section
 include '../../source/macos/arm64/types.inc'          ; shared engine types
 include '../../source/macos/arm64/system.inc'         ; system interface
 include '../../source/macos/arm64/malloc.inc'         ; memory allocator
+include '../../source/macos/arm64/display.inc'        ; display buffer
 include '../../source/macos/arm64/console.inc'        ; console display under test
 
 ; @brief   Reserves workspace space.
@@ -60,8 +64,36 @@ include '../../source/macos/arm64/console.inc'        ; console display under te
 reserve_workspace:
   ret                                                 ; the test buffer is large enough
 
-show_preprocessed_line:
+convert_number_back:
   ret                                                 ; not exercised by this test
+
+; @brief   Grows the display buffer.
+;
+; @param   x0  current buffer
+; @param   x1  requested capacity
+; @retval  x0  new buffer
+; @retval  x1  new capacity
+grow_stack:
+  ret                                                 ; not exercised by this test
+
+; @brief   Fits a numeric value to a byte.
+;
+; @param   x0  destination
+; @param   x1  requested size
+; @param   x2  numeric data
+; @retval  x0  range error
+fit_value:
+  mov   x0, #1                                        ; report a range error
+  ret                                                 ; return to caller
+
+; @brief   Reports an assembly error.
+;
+; @param   x0  error message
+; @param   x1  formatting data
+; @retval  None
+register_error:
+  mov   x0, #9                                        ; failure status
+  call_import libc.exit                               ; exit the process
 
 ; @brief   Reports a fatal allocation error.
 ;
@@ -140,6 +172,33 @@ start:
   str   xzr, [x19, SourceEntry.number_of_attached_lines] ; no attached lines
   mov   x0, x19                                       ; source entry
   bl    show_line_content                             ; display the line
+.start_Show_Errors:
+  adr   x19, message_error                            ; error record
+  str   xzr, [x19, Error.flags]                       ; clear the flags
+  adr   x10, error_oops                               ; message text
+  str   x10, [x19, Error.message]                     ; store the message
+  str   xzr, [x19, Error.preprocessed_length]         ; no preprocessed text
+  str   xzr, [x19, Error.next]                        ; single error
+  mov   x10, #1                                       ; one source entry
+  str   x10, [x19, #sizeof.Error]                     ; store the entry count
+  add   x20, x19, #sizeof.Error                       ; context address
+  add   x20, x20, #sizeof.SourceContext               ; first entry address
+  mov   w10, #SOURCE_MEMORY                           ; memory source
+  strb  w10, [x20, SourceEntry.type]                  ; store the type
+  adr   x10, substitute_text                          ; source name
+  str   x10, [x20, SourceEntry.name]                  ; store the name
+  str   xzr, [x20, SourceEntry.name_length]           ; ASCIIZ name
+  mov   x10, #7                                       ; line number
+  str   x10, [x20, SourceEntry.line_number]           ; store the line number
+  adr   x10, line_stream_simple                       ; simple token stream
+  str   x10, [x20, SourceEntry.text]                  ; store the text
+  str   xzr, [x20, SourceEntry.line_offset]           ; no line offset
+  str   xzr, [x20, SourceEntry.number_of_attached_lines] ; no attached lines
+  adr   x9, first_error                               ; error list
+  str   x19, [x9]                                     ; store the error
+  bl    show_errors                                   ; display the error
+  adr   x9, first_error                               ; error list
+  str   xzr, [x9]                                     ; clear the error list
 .start_Exit:
   mov   x0, #0                                        ; success status
   call_import libc.exit                               ; exit the process
@@ -158,13 +217,16 @@ name_foo db 'foo'                                     ; child symbol name
 message_symbol_format db 'bad %i here',0              ; symbol message format
 message_string_format db 'value %s',0                 ; string message format
 substitute_text db 'text',0                           ; substitution text
+source_unit db 'unit',0                               ; source name
+error_oops db 'oops',0                                ; error message
+line_stream_simple db 'h','i',0                       ; simple token stream
 
 root_parent SymbolTree_Root                           ; parent symbol tree root
 foliage_parent SymbolTree_Foliage                     ; parent symbol foliage
 root_child SymbolTree_Root                            ; child symbol tree root
 foliage_child SymbolTree_Foliage                      ; child symbol foliage
 leaf SymbolTree_Leaf                                  ; symbol leaf
-message_error rb 64                                   ; error record buffer
+message_error rb 200                                  ; error record buffer
 line_stream db 'a','b',1Ah                            ; token stream: basic chars
             dd 2                                      ; name length
             db 'x','y'                                ; name text
@@ -176,6 +238,17 @@ line_stream db 'a','b',1Ah                            ; token stream: basic char
 line_entry SourceEntry                                ; source entry for the line
 identifier_workspace Workspace                        ; identifier workspace
 number_of_lines dq ?                                  ; attached line count
+preprocessed_text_end dq ?                            ; preprocessed text end
+last_source_entry dq ?                                ; last source entry
+first_error dq ?                                      ; first error record
+trace_mode db ?                                       ; trace mode flags
+next_pass_needed db ?                                 ; another pass flag
+display_data_length dq ?                              ; used display length
+display_buffer dq ?                                   ; display buffer
+display_buffer_length dq ?                            ; display buffer capacity
+displayed_byte db ?                                   ; direct byte storage
+temporary_value dq 4 dup ?                            ; scratch buffer
+last_file_source_entry dq ?                           ; last file source entry
 workspace_buffer rb 400h                              ; workspace buffer
 files dq ?                                            ; file table pointer
 files_count dq ?                                      ; file table entry count
