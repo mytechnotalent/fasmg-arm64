@@ -937,6 +937,8 @@ dir_end:
   .ascii "end"
 dir_macro:
   .ascii "macro"                                      // macro directive
+dir_repeat:
+  .ascii "repeat"                                     // repeat directive
 
 .section __DATA,__bss
 .p2align 3
@@ -1047,6 +1049,49 @@ engine_end_macro_line_Epilogue:
   ldp x21, x22, [sp, #32]
   ldp x19, x20, [sp, #16]
   ldp x29, x30, [sp], #48
+  ret
+
+// @brief Checks whether a line is "end repeat".
+// @param x0 line start
+// @param x1 line end
+// @retval x0 one when it matches, zero otherwise
+engine_end_repeat_line:
+engine_end_repeat_line_Prologue:
+  stp   x29, x30, [sp, #-48]!
+  mov   x29, sp
+  stp   x19, x20, [sp, #16]
+  stp   x21, x22, [sp, #32]
+  mov   x19, x0
+  mov   x20, x1
+  bl    engine_first_name
+  mov   x21, x2
+  mov   x9, x0
+  mov   x10, x1
+  adrp  x2, dir_end@PAGE
+  add   x2, x2, dir_end@PAGEOFF
+  mov   x0, x9
+  mov   x1, x10
+  mov   x3, #3
+  bl    engine_match_name
+  cbz   x0, engine_end_repeat_line_No
+  mov   x0, x21
+  mov   x1, x20
+  bl    engine_first_name
+  mov   x9, x0
+  mov   x10, x1
+  adrp  x2, dir_repeat@PAGE
+  add   x2, x2, dir_repeat@PAGEOFF
+  mov   x0, x9
+  mov   x1, x10
+  mov   x3, #6
+  bl    engine_match_name
+  b     engine_end_repeat_line_Epilogue
+engine_end_repeat_line_No:
+  mov   x0, #0
+engine_end_repeat_line_Epilogue:
+  ldp   x21, x22, [sp, #32]
+  ldp   x19, x20, [sp, #16]
+  ldp   x29, x30, [sp], #48
   ret
 
 // @brief Parses one comma-separated argument or parameter name.
@@ -1361,6 +1406,14 @@ engine_macro_line_Prologue:
   mov   x3, #5
   bl    engine_match_name
   cbnz  x0, engine_macro_line_Definition
+  // repeat directive?
+  mov   x0, x22
+  mov   x1, x23
+  adrp  x2, dir_repeat@PAGE
+  add   x2, x2, dir_repeat@PAGEOFF
+  mov   x3, #6
+  bl    engine_match_name
+  cbnz  x0, engine_macro_line_Repeat
   mov   x0, x22
   mov   x1, x23
   bl    engine_macro_find
@@ -1551,6 +1604,62 @@ engine_macro_line_Define_Finish:
   mov   x5, x26
   bl    engine_macro_define
   cbnz  x0, engine_macro_line_Error
+  mov   x1, #1
+  mov   x2, x21
+  b     engine_macro_line_Epilogue
+engine_macro_line_Repeat:
+  // evaluate the count
+  mov   x0, x19
+  sub   x1, x21, x19
+  bl    _Expression_Evaluate
+  cbnz  x1, engine_macro_line_Error
+  mov   x24, x0                                       // repeat count
+  mov   x25, x21                                      // body start (line end of header)
+engine_macro_line_Repeat_Scan:
+  cmp   x21, x20
+  b.hs  engine_macro_line_Error
+  mov   x9, x21
+engine_macro_line_Repeat_Scan_Nl:
+  cmp   x9, x20
+  b.hs  engine_macro_line_Repeat_Scan_Last
+  ldrb  w10, [x9]
+  cmp   w10, #0x0A
+  b.eq  engine_macro_line_Repeat_Scan_Line
+  add   x9, x9, #1
+  b     engine_macro_line_Repeat_Scan_Nl
+engine_macro_line_Repeat_Scan_Line:
+  mov   x19, x9
+  mov   x0, x21
+  mov   x1, x19
+  bl    engine_end_repeat_line
+  cbnz  x0, engine_macro_line_Repeat_Define
+  add   x21, x19, #1
+  b     engine_macro_line_Repeat_Scan
+engine_macro_line_Repeat_Scan_Last:
+  mov   x0, x21
+  mov   x1, x20
+  bl    engine_end_repeat_line
+  cbnz  x0, engine_macro_line_Repeat_Define_Last
+  b     engine_macro_line_Error
+engine_macro_line_Repeat_Define:
+  mov   x26, x25                                      // body start
+  sub   x27, x21, x25                                 // body length
+  add   x21, x19, #1                                  // cursor after block
+  b     engine_macro_line_Repeat_Run
+engine_macro_line_Repeat_Define_Last:
+  mov   x26, x25
+  sub   x27, x20, x25
+  mov   x21, x20
+engine_macro_line_Repeat_Run:
+  cbz   x24, engine_macro_line_Repeat_Done
+engine_macro_line_Repeat_Loop:
+  mov   x0, x26
+  mov   x1, x27
+  bl    _Engine_Assemble_Text
+  cbnz  x0, engine_macro_line_Error
+  sub   x24, x24, #1
+  cbnz  x24, engine_macro_line_Repeat_Loop
+engine_macro_line_Repeat_Done:
   mov   x1, #1
   mov   x2, x21
   b     engine_macro_line_Epilogue
