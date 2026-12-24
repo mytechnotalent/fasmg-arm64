@@ -1608,13 +1608,12 @@ engine_macro_line_Define_Finish:
   mov   x2, x21
   b     engine_macro_line_Epilogue
 engine_macro_line_Repeat:
-  // evaluate the count
   mov   x0, x19
   sub   x1, x21, x19
   bl    _Expression_Evaluate
   cbnz  x1, engine_macro_line_Error
-  mov   x24, x0                                       // repeat count
-  mov   x25, x21                                      // body start (line end of header)
+  mov   x24, x0
+  mov   x25, x21
 engine_macro_line_Repeat_Scan:
   cmp   x21, x20
   b.hs  engine_macro_line_Error
@@ -1642,9 +1641,9 @@ engine_macro_line_Repeat_Scan_Last:
   cbnz  x0, engine_macro_line_Repeat_Define_Last
   b     engine_macro_line_Error
 engine_macro_line_Repeat_Define:
-  mov   x26, x25                                      // body start
-  sub   x27, x21, x25                                 // body length
-  add   x21, x19, #1                                  // cursor after block
+  mov   x26, x25
+  sub   x27, x21, x25
+  add   x21, x19, #1
   b     engine_macro_line_Repeat_Run
 engine_macro_line_Repeat_Define_Last:
   mov   x26, x25
