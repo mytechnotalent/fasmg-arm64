@@ -565,13 +565,85 @@ _Instruction_Assemble:
   mov   x2, #INSTRUCTION_SIZE
   b     .Instruction_Assemble_Epilogue
 
+.Instruction_Assemble_Adr:
+  // adr xN, target
+  // parse Rd
+  cmp   x21, x22
+  b.hs  .Instruction_Assemble_Error
+  ldrb  w9, [x21]
+  cmp   w9, #' '
+  b.ne  .Instruction_Assemble_Adr_Rd
+  add   x21, x21, #1
+  b     .Instruction_Assemble_Adr
+.Instruction_Assemble_Adr_Rd:
+  cmp   w9, #'x'
+  b.ne  .Instruction_Assemble_Error
+  add   x21, x21, #1
+  mov   x24, #0
+.Instruction_Assemble_Adr_Rd_Digits:
+  cmp   x21, x22
+  b.hs  .Instruction_Assemble_Adr_Rd_Done
+  ldrb  w9, [x21]
+  cmp   w9, #'0'
+  b.lo  .Instruction_Assemble_Adr_Rd_Done
+  cmp   w9, #'9'
+  b.hi  .Instruction_Assemble_Adr_Rd_Done
+  sub   w9, w9, #'0'
+  mov   w10, #10
+  mul   w24, w24, w10
+  add   w24, w24, w9
+  add   x21, x21, #1
+  b     .Instruction_Assemble_Adr_Rd_Digits
+.Instruction_Assemble_Adr_Rd_Done:
+  cmp   w24, #30
+  b.hi  .Instruction_Assemble_Error
+.Instruction_Assemble_Adr_Target:
+  cmp   x21, x22
+  b.hs  .Instruction_Assemble_Error
+  ldrb  w9, [x21]
+  cmp   w9, #' '
+  b.ne  .Instruction_Assemble_Adr_Expr
+  add   x21, x21, #1
+  b     .Instruction_Assemble_Adr_Target
+.Instruction_Assemble_Adr_Expr:
+  mov   x0, x21
+  sub   x1, x22, x21
+  bl    _Expression_Evaluate
+  cbnz  x1, .Instruction_Assemble_Error
+  sub   x0, x0, x23
+  mov   x9, #0x100000
+  neg   x10, x9
+  cmp   x0, x10
+  b.lt  .Instruction_Assemble_Error
+  cmp   x0, x9
+  b.ge  .Instruction_Assemble_Error
+  and   x10, x0, #0x3
+  lsr   x11, x0, #2
+  lsl   x10, x10, #29
+  and   x11, x11, #0x7FFFF
+  lsl   x11, x11, #5
+  movz  w0, #0x1000, lsl 16
+  orr   w0, w0, w10
+  orr   w0, w0, w11
+  orr   w0, w0, w24
+  mov   x1, #0
+  mov   x2, #INSTRUCTION_SIZE
+  b     .Instruction_Assemble_Epilogue
+
 .Instruction_Assemble_Logical:
   // handle and/orr/eor register form: op xN, xN, xN
   cmp   x20, #3                                       // three characters?
   b.ne  .Instruction_Assemble_Mem                     // branch if not
   ldrb  w9, [x19]                                     // first char
-  cmp   w9, #'a'                                      // and?
-  b.eq  .Instruction_Assemble_Logical_And
+  cmp   w9, #'a'                                      // a?
+  b.ne  .Instruction_Assemble_Logical_CheckO
+  ldrb  w9, [x19, #1]                                 // second char
+  cmp   w9, #'d'                                      // adr?
+  b.eq  .Instruction_Assemble_Adr
+  // and
+  movz  w25, #0x8A00, lsl 16                          // and base
+  b     .Instruction_Assemble_Logical_Name
+.Instruction_Assemble_Logical_CheckO:
   cmp   w9, #'o'                                      // orr?
   b.eq  .Instruction_Assemble_Logical_Orr
   cmp   w9, #'e'                                      // eor?
