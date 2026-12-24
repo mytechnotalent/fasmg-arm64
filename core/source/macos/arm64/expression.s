@@ -111,7 +111,14 @@ expression_parse_add_sub:
   cmp   w9, #'+'                                      // addition?
   b.eq  .expression_parse_add_sub_Add                 // branch if it is
   cmp   w9, #'-'                                      // subtraction?
-  b.ne  .expression_parse_add_sub_Restore             // branch if not
+  b.eq  .expression_parse_add_sub_Subtract            // branch if it is
+  cmp   w9, #'<'                                      // less?
+  b.eq  .expression_parse_add_sub_Less               // branch if it is
+  cmp   w9, #'>'                                      // greater?
+  b.eq  .expression_parse_add_sub_Greater            // branch if it is
+  cmp   w9, #'='                                      // equal?
+  b.eq  .expression_parse_add_sub_Equal              // branch if it is
+  b     .expression_parse_add_sub_Restore             // branch if not
 .expression_parse_add_sub_Subtract:
   add   x19, x19, #1                                  // skip the operator
   bl    expression_parse_mul_div                      // parse the next term
@@ -123,6 +130,68 @@ expression_parse_add_sub:
   bl    expression_parse_mul_div                      // parse the next term
   cbnz  x1, .expression_parse_add_sub_Epilogue        // branch on error
   add   x0, x21, x0                                   // add the term
+  b     .expression_parse_add_sub_Loop                // parse the next operator
+.expression_parse_add_sub_Less:
+  add   x19, x19, #1                                  // skip <
+  bl    expression_skip_spaces                        // skip spaces
+  cmp   x19, x20                                      // check for the end
+  b.hs  .expression_parse_add_sub_Less_Simple        // branch if no more
+  ldrb  w9, [x19]                                     // load the next char
+  cmp   w9, #'='                                      // <=?
+  b.eq  .expression_parse_add_sub_LessEqual          // branch if it is
+  cmp   w9, #'>'                                      // <>?
+  b.eq  .expression_parse_add_sub_NotEqual           // branch if it is
+.expression_parse_add_sub_Less_Simple:
+  bl    expression_parse_mul_div                      // parse the next term
+  cbnz  x1, .expression_parse_add_sub_Epilogue        // branch on error
+  cmp   x21, x0                                       // compare
+  cset  x0, lt                                        // less than
+  b     .expression_parse_add_sub_Loop                // parse the next operator
+.expression_parse_add_sub_LessEqual:
+  add   x19, x19, #1                                  // skip =
+  bl    expression_skip_spaces                        // skip spaces
+  bl    expression_parse_mul_div                      // parse the next term
+  cbnz  x1, .expression_parse_add_sub_Epilogue        // branch on error
+  cmp   x21, x0                                       // compare
+  cset  x0, le                                        // less or equal
+  b     .expression_parse_add_sub_Loop                // parse the next operator
+.expression_parse_add_sub_NotEqual:
+  add   x19, x19, #1                                  // skip >
+  bl    expression_skip_spaces                        // skip spaces
+  bl    expression_parse_mul_div                      // parse the next term
+  cbnz  x1, .expression_parse_add_sub_Epilogue        // branch on error
+  cmp   x21, x0                                       // compare
+  cset  x0, ne                                        // not equal
+  b     .expression_parse_add_sub_Loop                // parse the next operator
+.expression_parse_add_sub_Greater:
+  add   x19, x19, #1                                  // skip >
+  bl    expression_skip_spaces                        // skip spaces
+  cmp   x19, x20                                      // check for the end
+  b.hs  .expression_parse_add_sub_Greater_Simple     // branch if no more
+  ldrb  w9, [x19]                                     // load the next char
+  cmp   w9, #'='                                      // >=?
+  b.eq  .expression_parse_add_sub_GreaterEqual       // branch if it is
+.expression_parse_add_sub_Greater_Simple:
+  bl    expression_parse_mul_div                      // parse the next term
+  cbnz  x1, .expression_parse_add_sub_Epilogue        // branch on error
+  cmp   x21, x0                                       // compare
+  cset  x0, gt                                        // greater than
+  b     .expression_parse_add_sub_Loop                // parse the next operator
+.expression_parse_add_sub_GreaterEqual:
+  add   x19, x19, #1                                  // skip =
+  bl    expression_skip_spaces                        // skip spaces
+  bl    expression_parse_mul_div                      // parse the next term
+  cbnz  x1, .expression_parse_add_sub_Epilogue        // branch on error
+  cmp   x21, x0                                       // compare
+  cset  x0, ge                                        // greater or equal
+  b     .expression_parse_add_sub_Loop                // parse the next operator
+.expression_parse_add_sub_Equal:
+  add   x19, x19, #1                                  // skip =
+  bl    expression_skip_spaces                        // skip spaces
+  bl    expression_parse_mul_div                      // parse the next term
+  cbnz  x1, .expression_parse_add_sub_Epilogue        // branch on error
+  cmp   x21, x0                                       // compare
+  cset  x0, eq                                        // equal
   b     .expression_parse_add_sub_Loop                // parse the next operator
 .expression_parse_add_sub_Restore:
   mov   x0, x21                                       // restore the accumulator
