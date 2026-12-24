@@ -1207,6 +1207,24 @@ _Instruction_Assemble:
   b     .Instruction_Assemble_Epilogue
 
 .Instruction_Assemble_Service:
+  cmp   x20, #4                                       // four characters?
+  b.ne  .Instruction_Assemble_Service_Three           // branch if not
+  ldrb  w9, [x19]                                     // first character
+  cmp   w9, #'m'                                      // m?
+  b.ne  .Instruction_Assemble_Error                   // branch if not
+  ldrb  w9, [x19, #1]                                 // second character
+  cmp   w9, #'o'                                      // o?
+  b.ne  .Instruction_Assemble_Error                   // branch if not
+  ldrb  w9, [x19, #2]                                 // third character
+  cmp   w9, #'v'                                      // v?
+  b.ne  .Instruction_Assemble_Error                   // branch if not
+  ldrb  w9, [x19, #3]                                 // fourth character
+  cmp   w9, #'k'                                      // k? (movk)
+  b.eq  .Instruction_Assemble_Movk
+  cmp   w9, #'n'                                      // n? (movn)
+  b.eq  .Instruction_Assemble_Movn
+  b     .Instruction_Assemble_Error                   // unknown
+.Instruction_Assemble_Service_Three:
   cmp   x20, #3                                       // "svc" has three characters
   b.ne  .Instruction_Assemble_Error                   // branch if not
   adrp  x9, mnemonic_mov@PAGE                         // mnemonic page
@@ -1242,6 +1260,270 @@ _Instruction_Assemble:
   mov   x1, #0                                        // report success
   mov   x2, #INSTRUCTION_SIZE                         // instruction size
   b     .Instruction_Assemble_Epilogue
+  .Instruction_Assemble_Movk:
+  // movk xN, #imm (, lsl #shift) - handle lsl #0/#16/#32/#48
+  // parse Rd
+  cmp   x21, x22
+  b.hs  .Instruction_Assemble_Error
+  ldrb  w9, [x21]
+  cmp   w9, #' '
+  b.ne  .Instruction_Assemble_Movk_Rd
+  add   x21, x21, #1
+  b     .Instruction_Assemble_Movk
+.Instruction_Assemble_Movk_Rd:
+  cmp   w9, #'x'
+  b.ne  .Instruction_Assemble_Error
+  add   x21, x21, #1
+  mov   x24, #0
+.Instruction_Assemble_Movk_Rd_Digits:
+  cmp   x21, x22
+  b.hs  .Instruction_Assemble_Movk_Rd_Done
+  ldrb  w9, [x21]
+  cmp   w9, #'0'
+  b.lo  .Instruction_Assemble_Movk_Rd_Done
+  cmp   w9, #'9'
+  b.hi  .Instruction_Assemble_Movk_Rd_Done
+  sub   w9, w9, #'0'
+  mov   w10, #10
+  mul   w24, w24, w10
+  add   w24, w24, w9
+  add   x21, x21, #1
+  b     .Instruction_Assemble_Movk_Rd_Digits
+.Instruction_Assemble_Movk_Rd_Done:
+  cmp   w24, #30
+  b.hi  .Instruction_Assemble_Error
+.Instruction_Assemble_Movk_Comma1:
+  cmp   x21, x22
+  b.hs  .Instruction_Assemble_Error
+  ldrb  w9, [x21]
+  cmp   w9, #' '
+  b.ne  .Instruction_Assemble_Movk_Comma1_Char
+  add   x21, x21, #1
+  b     .Instruction_Assemble_Movk_Comma1
+.Instruction_Assemble_Movk_Comma1_Char:
+  cmp   w9, #','
+  b.ne  .Instruction_Assemble_Error
+  add   x21, x21, #1
+.Instruction_Assemble_Movk_Hash:
+  cmp   x21, x22
+  b.hs  .Instruction_Assemble_Error
+  ldrb  w9, [x21]
+  cmp   w9, #' '
+  b.ne  .Instruction_Assemble_Movk_Hash_Char
+  add   x21, x21, #1
+  b     .Instruction_Assemble_Movk_Hash
+.Instruction_Assemble_Movk_Hash_Char:
+  cmp   w9, #'#'
+  b.ne  .Instruction_Assemble_Error
+  add   x0, x21, #1
+  sub   x1, x22, x0
+  // trim trailing " , lsl ..." - find comma or end
+  mov   x9, x0
+  mov   x10, x0
+  add   x11, x0, x1
+.Instruction_Assemble_Movk_Imm_Scan:
+  cmp   x10, x11
+  b.hs  .Instruction_Assemble_Movk_Imm_Eval
+  ldrb  w12, [x10]
+  cmp   w12, #','
+  b.eq  .Instruction_Assemble_Movk_Imm_Found
+  add   x10, x10, #1
+  b     .Instruction_Assemble_Movk_Imm_Scan
+.Instruction_Assemble_Movk_Imm_Found:
+  mov   x11, x10
+.Instruction_Assemble_Movk_Imm_Eval:
+  sub   x1, x11, x0
+  bl    _Expression_Evaluate
+  cbnz  x1, .Instruction_Assemble_Error
+  mov   x26, x0                                       // immediate
+  // shift: default 0
+  mov   x27, #0                                       // hw
+  // check if there's ", lsl #shift"
+  cmp   x10, x22
+  b.hs  .Instruction_Assemble_Movk_Encode
+  // skip comma and spaces
+  add   x21, x10, #1
+.Instruction_Assemble_Movk_Lsl_Skip:
+  cmp   x21, x22
+  b.hs  .Instruction_Assemble_Movk_Encode
+  ldrb  w9, [x21]
+  cmp   w9, #' '
+  b.ne  .Instruction_Assemble_Movk_Lsl_Check
+  add   x21, x21, #1
+  b     .Instruction_Assemble_Movk_Lsl_Skip
+.Instruction_Assemble_Movk_Lsl_Check:
+  // expect 'l','s','l'
+  ldrb  w9, [x21]
+  cmp   w9, #'l'
+  b.ne  .Instruction_Assemble_Movk_Encode
+  ldrb  w9, [x21, #1]
+  cmp   w9, #'s'
+  b.ne  .Instruction_Assemble_Movk_Encode
+  ldrb  w9, [x21, #2]
+  cmp   w9, #'l'
+  b.ne  .Instruction_Assemble_Movk_Encode
+  add   x21, x21, #3
+  // skip spaces
+.Instruction_Assemble_Movk_Lsl_Hash:
+  cmp   x21, x22
+  b.hs  .Instruction_Assemble_Movk_Encode
+  ldrb  w9, [x21]
+  cmp   w9, #' '
+  b.ne  .Instruction_Assemble_Movk_Lsl_Hash_Char
+  add   x21, x21, #1
+  b     .Instruction_Assemble_Movk_Lsl_Hash
+.Instruction_Assemble_Movk_Lsl_Hash_Char:
+  cmp   w9, #'#'
+  b.ne  .Instruction_Assemble_Movk_Encode
+  add   x0, x21, #1
+  sub   x1, x22, x0
+  bl    _Expression_Evaluate
+  cbnz  x1, .Instruction_Assemble_Error
+  lsr   x27, x0, #4
+  // hw = shift/16
+.Instruction_Assemble_Movk_Encode:
+  movz  w0, #0xF280, lsl 16                          // movk base
+  mov   w9, w27                                       // hw
+  and   w9, w9, #3
+  lsl   w9, w9, #21
+  orr   w0, w0, w9
+  mov   w9, w26                                       // imm16
+  and   w9, w9, #0xFFFF
+  lsl   w9, w9, #5
+  orr   w0, w0, w9
+  orr   w0, w0, w24                                   // Rd
+  mov   x1, #0
+  mov   x2, #INSTRUCTION_SIZE
+  b     .Instruction_Assemble_Epilogue
+
+  .Instruction_Assemble_Movn:
+  // movn xN, #imm (, lsl #shift) - similar to movk but base 0x92800000
+  cmp   x21, x22
+  b.hs  .Instruction_Assemble_Error
+  ldrb  w9, [x21]
+  cmp   w9, #' '
+  b.ne  .Instruction_Assemble_Movn_Rd
+  add   x21, x21, #1
+  b     .Instruction_Assemble_Movn
+.Instruction_Assemble_Movn_Rd:
+  cmp   w9, #'x'
+  b.ne  .Instruction_Assemble_Error
+  add   x21, x21, #1
+  mov   x24, #0
+.Instruction_Assemble_Movn_Rd_Digits:
+  cmp   x21, x22
+  b.hs  .Instruction_Assemble_Movn_Rd_Done
+  ldrb  w9, [x21]
+  cmp   w9, #'0'
+  b.lo  .Instruction_Assemble_Movn_Rd_Done
+  cmp   w9, #'9'
+  b.hi  .Instruction_Assemble_Movn_Rd_Done
+  sub   w9, w9, #'0'
+  mov   w10, #10
+  mul   w24, w24, w10
+  add   w24, w24, w9
+  add   x21, x21, #1
+  b     .Instruction_Assemble_Movn_Rd_Digits
+.Instruction_Assemble_Movn_Rd_Done:
+  cmp   w24, #30
+  b.hi  .Instruction_Assemble_Error
+.Instruction_Assemble_Movn_Comma1:
+  cmp   x21, x22
+  b.hs  .Instruction_Assemble_Error
+  ldrb  w9, [x21]
+  cmp   w9, #' '
+  b.ne  .Instruction_Assemble_Movn_Comma1_Char
+  add   x21, x21, #1
+  b     .Instruction_Assemble_Movn_Comma1
+.Instruction_Assemble_Movn_Comma1_Char:
+  cmp   w9, #','
+  b.ne  .Instruction_Assemble_Error
+  add   x21, x21, #1
+.Instruction_Assemble_Movn_Hash:
+  cmp   x21, x22
+  b.hs  .Instruction_Assemble_Error
+  ldrb  w9, [x21]
+  cmp   w9, #' '
+  b.ne  .Instruction_Assemble_Movn_Hash_Char
+  add   x21, x21, #1
+  b     .Instruction_Assemble_Movn_Hash
+.Instruction_Assemble_Movn_Hash_Char:
+  cmp   w9, #'#'
+  b.ne  .Instruction_Assemble_Error
+  add   x0, x21, #1
+  sub   x1, x22, x0
+  mov   x9, x0
+  mov   x10, x0
+  add   x11, x0, x1
+.Instruction_Assemble_Movn_Imm_Scan:
+  cmp   x10, x11
+  b.hs  .Instruction_Assemble_Movn_Imm_Eval
+  ldrb  w12, [x10]
+  cmp   w12, #','
+  b.eq  .Instruction_Assemble_Movn_Imm_Found
+  add   x10, x10, #1
+  b     .Instruction_Assemble_Movn_Imm_Scan
+.Instruction_Assemble_Movn_Imm_Found:
+  mov   x11, x10
+.Instruction_Assemble_Movn_Imm_Eval:
+  sub   x1, x11, x0
+  bl    _Expression_Evaluate
+  cbnz  x1, .Instruction_Assemble_Error
+  mov   x26, x0
+  mov   x27, #0
+  cmp   x10, x22
+  b.hs  .Instruction_Assemble_Movn_Encode
+  add   x21, x10, #1
+.Instruction_Assemble_Movn_Lsl_Skip:
+  cmp   x21, x22
+  b.hs  .Instruction_Assemble_Movn_Encode
+  ldrb  w9, [x21]
+  cmp   w9, #' '
+  b.ne  .Instruction_Assemble_Movn_Lsl_Check
+  add   x21, x21, #1
+  b     .Instruction_Assemble_Movn_Lsl_Skip
+.Instruction_Assemble_Movn_Lsl_Check:
+  ldrb  w9, [x21]
+  cmp   w9, #'l'
+  b.ne  .Instruction_Assemble_Movn_Encode
+  ldrb  w9, [x21, #1]
+  cmp   w9, #'s'
+  b.ne  .Instruction_Assemble_Movn_Encode
+  ldrb  w9, [x21, #2]
+  cmp   w9, #'l'
+  b.ne  .Instruction_Assemble_Movn_Encode
+  add   x21, x21, #3
+.Instruction_Assemble_Movn_Lsl_Hash:
+  cmp   x21, x22
+  b.hs  .Instruction_Assemble_Movn_Encode
+  ldrb  w9, [x21]
+  cmp   w9, #' '
+  b.ne  .Instruction_Assemble_Movn_Lsl_Hash_Char
+  add   x21, x21, #1
+  b     .Instruction_Assemble_Movn_Lsl_Hash
+.Instruction_Assemble_Movn_Lsl_Hash_Char:
+  cmp   w9, #'#'
+  b.ne  .Instruction_Assemble_Movn_Encode
+  add   x0, x21, #1
+  sub   x1, x22, x0
+  bl    _Expression_Evaluate
+  cbnz  x1, .Instruction_Assemble_Error
+  lsr   x27, x0, #4
+.Instruction_Assemble_Movn_Encode:
+  movz  w0, #0x9280, lsl 16                          // movn base
+  mov   w9, w27
+  and   w9, w9, #3
+  lsl   w9, w9, #21
+  orr   w0, w0, w9
+  mov   w9, w26
+  and   w9, w9, #0xFFFF
+  lsl   w9, w9, #5
+  orr   w0, w0, w9
+  orr   w0, w0, w24
+  mov   x1, #0
+  mov   x2, #INSTRUCTION_SIZE
+  b     .Instruction_Assemble_Epilogue
+
 .Instruction_Assemble_Mov:
   cmp   x21, x22                                      // check the operands
   b.hs  .Instruction_Assemble_Error                   // branch if empty
