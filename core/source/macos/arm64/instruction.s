@@ -565,7 +565,169 @@ _Instruction_Assemble:
   mov   x2, #INSTRUCTION_SIZE
   b     .Instruction_Assemble_Epilogue
 
+.Instruction_Assemble_Logical:
+  // handle and/orr/eor register form: op xN, xN, xN
+  cmp   x20, #3                                       // three characters?
+  b.ne  .Instruction_Assemble_Mem                     // branch if not
+  ldrb  w9, [x19]                                     // first char
+  cmp   w9, #'a'                                      // and?
+  b.eq  .Instruction_Assemble_Logical_And
+  cmp   w9, #'o'                                      // orr?
+  b.eq  .Instruction_Assemble_Logical_Orr
+  cmp   w9, #'e'                                      // eor?
+  b.ne  .Instruction_Assemble_Mem                     // branch if not
+  movz  w25, #0xCA00, lsl 16                          // eor base
+  b     .Instruction_Assemble_Logical_Name
+.Instruction_Assemble_Logical_And:
+  movz  w25, #0x8A00, lsl 16                          // and base
+  b     .Instruction_Assemble_Logical_Name
+.Instruction_Assemble_Logical_Orr:
+  movz  w25, #0xAA00, lsl 16                          // orr base
+.Instruction_Assemble_Logical_Name:
+  // parse Rd
+  cmp   x21, x22
+  b.hs  .Instruction_Assemble_Error
+  ldrb  w9, [x21]
+  cmp   w9, #' '
+  b.ne  .Instruction_Assemble_Logical_Rd
+  add   x21, x21, #1
+  b     .Instruction_Assemble_Logical_Name
+.Instruction_Assemble_Logical_Rd:
+  cmp   w9, #'x'
+  b.eq  .Instruction_Assemble_Logical_Rd_Prefix_Ok
+  cmp   w9, #'w'
+  b.ne  .Instruction_Assemble_Error
+.Instruction_Assemble_Logical_Rd_Prefix_Ok:
+  add   x21, x21, #1
+  mov   x24, #0
+.Instruction_Assemble_Logical_Rd_Digits:
+  cmp   x21, x22
+  b.hs  .Instruction_Assemble_Logical_Rd_Done
+  ldrb  w9, [x21]
+  cmp   w9, #'0'
+  b.lo  .Instruction_Assemble_Logical_Rd_Done
+  cmp   w9, #'9'
+  b.hi  .Instruction_Assemble_Logical_Rd_Done
+  sub   w9, w9, #'0'
+  mov   w10, #10
+  mul   w24, w24, w10
+  add   w24, w24, w9
+  add   x21, x21, #1
+  b     .Instruction_Assemble_Logical_Rd_Digits
+.Instruction_Assemble_Logical_Rd_Done:
+  cmp   w24, #30
+  b.hi  .Instruction_Assemble_Error
+.Instruction_Assemble_Logical_Comma1:
+  cmp   x21, x22
+  b.hs  .Instruction_Assemble_Error
+  ldrb  w9, [x21]
+  cmp   w9, #' '
+  b.ne  .Instruction_Assemble_Logical_Comma1_Char
+  add   x21, x21, #1
+  b     .Instruction_Assemble_Logical_Comma1
+.Instruction_Assemble_Logical_Comma1_Char:
+  cmp   w9, #','
+  b.ne  .Instruction_Assemble_Error
+  add   x21, x21, #1
+.Instruction_Assemble_Logical_Rn:
+  cmp   x21, x22
+  b.hs  .Instruction_Assemble_Error
+  ldrb  w9, [x21]
+  cmp   w9, #' '
+  b.ne  .Instruction_Assemble_Logical_Rn_Prefix
+  add   x21, x21, #1
+  b     .Instruction_Assemble_Logical_Rn
+.Instruction_Assemble_Logical_Rn_Prefix:
+  cmp   w9, #'x'
+  b.eq  .Instruction_Assemble_Logical_Rn_Prefix_Ok
+  cmp   w9, #'w'
+  b.ne  .Instruction_Assemble_Error
+.Instruction_Assemble_Logical_Rn_Prefix_Ok:
+  add   x21, x21, #1
+  mov   x26, #0
+.Instruction_Assemble_Logical_Rn_Digits:
+  cmp   x21, x22
+  b.hs  .Instruction_Assemble_Logical_Rn_Done
+  ldrb  w9, [x21]
+  cmp   w9, #'0'
+  b.lo  .Instruction_Assemble_Logical_Rn_Done
+  cmp   w9, #'9'
+  b.hi  .Instruction_Assemble_Logical_Rn_Done
+  sub   w9, w9, #'0'
+  mov   w10, #10
+  mul   w26, w26, w10
+  add   w26, w26, w9
+  add   x21, x21, #1
+  b     .Instruction_Assemble_Logical_Rn_Digits
+.Instruction_Assemble_Logical_Rn_Done:
+  cmp   w26, #30
+  b.hi  .Instruction_Assemble_Error
+.Instruction_Assemble_Logical_Comma2:
+  cmp   x21, x22
+  b.hs  .Instruction_Assemble_Error
+  ldrb  w9, [x21]
+  cmp   w9, #' '
+  b.ne  .Instruction_Assemble_Logical_Comma2_Char
+  add   x21, x21, #1
+  b     .Instruction_Assemble_Logical_Comma2
+.Instruction_Assemble_Logical_Comma2_Char:
+  cmp   w9, #','
+  b.ne  .Instruction_Assemble_Error
+  add   x21, x21, #1
+.Instruction_Assemble_Logical_Rm:
+  cmp   x21, x22
+  b.hs  .Instruction_Assemble_Error
+  ldrb  w9, [x21]
+  cmp   w9, #' '
+  b.ne  .Instruction_Assemble_Logical_Rm_Prefix
+  add   x21, x21, #1
+  b     .Instruction_Assemble_Logical_Rm
+.Instruction_Assemble_Logical_Rm_Prefix:
+  cmp   w9, #'x'
+  b.eq  .Instruction_Assemble_Logical_Rm_Prefix_Ok
+  cmp   w9, #'w'
+  b.ne  .Instruction_Assemble_Error
+.Instruction_Assemble_Logical_Rm_Prefix_Ok:
+  add   x21, x21, #1
+  mov   x9, #0
+.Instruction_Assemble_Logical_Rm_Digits:
+  cmp   x21, x22
+  b.hs  .Instruction_Assemble_Logical_Rm_Done
+  ldrb  w10, [x21]
+  cmp   w10, #'0'
+  b.lo  .Instruction_Assemble_Logical_Rm_Done
+  cmp   w10, #'9'
+  b.hi  .Instruction_Assemble_Logical_Rm_Done
+  sub   w10, w10, #'0'
+  mov   w11, #10
+  mul   w9, w9, w11
+  add   w9, w9, w10
+  add   x21, x21, #1
+  b     .Instruction_Assemble_Logical_Rm_Digits
+.Instruction_Assemble_Logical_Rm_Done:
+  cmp   w9, #30
+  b.hi  .Instruction_Assemble_Error
+  // encode: op Rd, Rn, Rm (register, no shift)
+  mov   w10, w25
+  lsl   w10, w10, #16
+  orr   w10, w10, w9, lsl #16
+  orr   w10, w10, w26, lsl #5
+  orr   w0, w10, w24
+  mov   x1, #0
+  mov   x2, #INSTRUCTION_SIZE
+  b     .Instruction_Assemble_Epilogue
+
 .Instruction_Assemble_Mem:
+  cmp   x20, #3                                       // three characters?
+  b.ne  .Instruction_Assemble_Mem_Char                // branch if not
+  ldrb  w9, [x19]                                     // load the first character
+  cmp   w9, #'a'                                      // and?
+  b.eq  .Instruction_Assemble_Logical                 // branch if logical
+  cmp   w9, #'o'                                      // orr?
+  b.eq  .Instruction_Assemble_Logical                 // branch if logical
+  cmp   w9, #'e'                                      // eor?
+  b.eq  .Instruction_Assemble_Logical                 // branch if logical
+.Instruction_Assemble_Mem_Char:
   ldrb  w9, [x19]                                     // load the first character
   cmp   w9, #'l'                                      // ldr/ldrb?
   b.eq  .Instruction_Assemble_Mem_L
@@ -854,6 +1016,8 @@ _Instruction_Assemble:
   b.eq  .Instruction_Assemble_Branch_Cond_V
   cmp   w9, #'a'                                      // al?
   b.eq  .Instruction_Assemble_Branch_Cond_Al
+  cmp   w9, #'n'                                      // nv?
+  b.eq  .Instruction_Assemble_Branch_Cond_Nv
   b     .Instruction_Assemble_Branch                  // unknown
 .Instruction_Assemble_Branch_Cond_EqNe:
   ldrb  w9, [x19, #3]                                 // fourth char
@@ -950,6 +1114,9 @@ _Instruction_Assemble:
   b     .Instruction_Assemble_Branch_Cond_Operand
 .Instruction_Assemble_Branch_Cond_Al:
   mov   w24, #14                                      // al
+  b     .Instruction_Assemble_Branch_Cond_Operand
+.Instruction_Assemble_Branch_Cond_Nv:
+  mov   w24, #15                                      // nv
   b     .Instruction_Assemble_Branch_Cond_Operand
 .Instruction_Assemble_Branch_Cond_Operand:
   cmp   x21, x22                                      // check the operands
